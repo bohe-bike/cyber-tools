@@ -1,0 +1,13 @@
+{
+  "pin": "",
+  "buttons": [
+    { "id": "lock",  "label": "锁屏",     "sub": "LOCK PC",   "icon": "⛨", "color": "magenta", "type": "lock" },
+    { "id": "shot",  "label": "区域截图", "sub": "SNIP TOOL", "icon": "✂", "color": "cyan",    "type": "screenshot" },
+    { "id": "mic",   "label": "一键闭麦", "sub": "MIC MUTE",  "icon": "🎙", "color": "yellow",  "type": "mic_mute" },
+    { "id": "task",  "label": "任务管理", "sub": "TASKMGR",   "icon": "▤", "color": "cyan",    "type": "launch", "value": "taskmgr.exe" },
+    { "id": "term",  "label": "终端",     "sub": "TERMINAL",  "icon": ">_", "color": "lime",   "type": "terminal" },
+    { "id": "desk",  "label": "显示桌面", "sub": "DESKTOP",   "icon": "▣", "color": "cyan",    "type": "desktop" },
+    { "id": "calc",  "label": "计算器",   "sub": "CALC",      "icon": "⊞", "color": "yellow",  "type": "launch", "value": "calc.exe" },
+    { "id": "sleep", "label": "一键息屏", "sub": "DISP OFF",  "icon": "☾", "color": "magenta", "type": "monitor_off" }
+  ]
+}

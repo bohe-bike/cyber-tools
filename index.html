@@ -1,0 +1,2439 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#04060A">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="dsh-design" content="app">
+<title>CYBER//HUD · 状态副屏</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 12px;
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* ---------- 背景氛围层：精密战术网格 + 霓虹微晕 + 轻扫描线 ---------- */
+  .bg-grid {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+    background:
+      radial-gradient(65% 55% at 14% 18%, var(--glow-rad-1), transparent 65%),
+      radial-gradient(50% 50% at 88% 82%, var(--glow-rad-2), transparent 68%),
+      radial-gradient(40% 35% at 50% 0%, var(--glow-rad-3), transparent 60%),
+      linear-gradient(var(--grid-line) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
+    background-size: 100% 100%, 100% 100%, 100% 100%, 32px 32px, 32px 32px;
+  }
+  .fx {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 5;
+    overflow: hidden;
+  }
+  .scan {
+    position: absolute;
+    inset: 0;
+    opacity: var(--scan-opacity);
+    background: repeating-linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.025) 0 1px,
+      transparent 1px 3px
+    );
+  }
+  .vignette {
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(125% 100% at 50% 48%, transparent 52%, rgba(0, 0, 0, 0.62) 100%);
+  }
+  .beam {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 1px;
+    background: linear-gradient(90deg, transparent 5%, var(--neon-cyan) 50%, transparent 95%);
+    box-shadow: 0 0 8px var(--neon-cyan);
+    animation: beam 11s linear infinite;
+  }
+  @keyframes beam {
+    0% { top: -2%; opacity: 0; }
+    6% { opacity: var(--beam-opacity); }
+    94% { opacity: var(--beam-opacity); }
+    100% { top: 102%; opacity: 0; }
+  }
+
+  /* 夜间低光护眼模式 */
+  body.night-dim {
+    filter: brightness(0.62) contrast(1.04);
+  }
+  body.night-dim .beam { opacity: 0 !important; animation: none !important; }
+
+  /* 四角 HUD 准星装饰 */
+  .reticle {
+    position: fixed;
+    width: 14px;
+    height: 14px;
+    pointer-events: none;
+    z-index: 6;
+    opacity: 0.72;
+    transition: border-color 240ms ease;
+  }
+  .reticle.tl { top: 3px; left: 4px; border-top: 1.5px solid var(--neon-yellow); border-left: 1.5px solid var(--neon-yellow); }
+  .reticle.tr { top: 3px; right: 4px; border-top: 1.5px solid var(--neon-cyan); border-right: 1.5px solid var(--neon-cyan); }
+  .reticle.bl { bottom: 3px; left: 4px; border-bottom: 1.5px solid var(--neon-cyan); border-left: 1.5px solid var(--neon-cyan); }
+  .reticle.br { bottom: 3px; right: 4px; border-bottom: 1.5px solid var(--neon-magenta); border-right: 1.5px solid var(--neon-magenta); }
+  body.has-alert .reticle {
+    border-color: var(--neon-red) !important;
+    animation: alertBlink 1.1s ease-in-out infinite;
+  }
+
+  /* ---------- 主容器（含防烧屏像素微位移过渡） ---------- */
+  .app {
+    position: relative;
+    z-index: 2;
+    height: 100dvh;
+    width: 100%;
+    padding: max(42px, env(safe-area-inset-top)) 10px max(10px, env(safe-area-inset-bottom));
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    transition: transform 900ms ease;
+    will-change: transform;
+  }
+
+  /* ---------- 顶部战术状态栏 ---------- */
+  .hd {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 32px;
+    padding: 0 2px 5px;
+    border-bottom: 1px solid rgba(0, 240, 255, 0.24);
+    position: relative;
+  }
+  .hd::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -3px;
+    height: 2px;
+    background: linear-gradient(90deg,
+      var(--neon-yellow) 0 56px,
+      transparent 56px 64px,
+      rgba(0, 240, 255, 0.55) 64px 48%,
+      transparent 48% 52%,
+      rgba(255, 42, 109, 0.45) 52% 100%);
+    opacity: 0.7;
+  }
+  .hd-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex: 1 1 auto;
+    overflow: hidden;
+  }
+  .tag-deck {
+    appearance: none;
+    border: 0;
+    cursor: pointer;
+    background: var(--neon-yellow);
+    color: #05070B;
+    font-family: var(--font-display);
+    font-weight: 800;
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    padding: 3px 9px 3px 6px;
+    line-height: 1;
+    clip-path: polygon(0 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
+    box-shadow: var(--glow-yellow);
+    flex: 0 0 auto;
+    transition: transform 120ms ease, filter 120ms ease;
+  }
+  .tag-deck:active { transform: scale(0.95); filter: brightness(1.15); }
+  .clock-wrap {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 1px;
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+    flex: 0 0 auto;
+  }
+  .clock {
+    display: inline-block;
+    width: 5.2ch;
+    font-size: 24px;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    color: var(--text-strong);
+    text-shadow: var(--glow-cyan);
+    animation: glitch 12s steps(1) infinite;
+  }
+  .clock-sec {
+    display: inline-block;
+    width: 3.1ch;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--neon-yellow);
+    text-shadow: 0 0 6px rgba(252, 238, 10, 0.5);
+  }
+  @keyframes glitch {
+    0%, 95.5%, 100% { transform: none; text-shadow: var(--glow-cyan); }
+    96% { transform: translate(1.5px, -0.5px) skewX(-4deg); text-shadow: -2px 0 var(--neon-magenta), 2px 0 var(--neon-cyan); }
+    97% { transform: translate(-1.5px, 0.5px) skewX(2deg); text-shadow: 2px 0 var(--neon-yellow), -2px 0 var(--neon-cyan); }
+    98% { transform: none; text-shadow: var(--glow-cyan); }
+  }
+  .hd-date {
+    font-size: 11px;
+    color: var(--muted);
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+  .hd-mid {
+    display: none;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    color: var(--muted);
+    letter-spacing: 0.06em;
+    white-space: nowrap;
+    flex: 0 0 auto;
+    font-variant-numeric: tabular-nums;
+  }
+  .hd-up { display: none; }
+  .view-tabs {
+    display: inline-flex;
+    align-items: center;
+    background: rgba(0, 240, 255, 0.05);
+    border: 1px solid var(--card-border-a);
+    padding: 1px;
+    gap: 2px;
+    clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px);
+  }
+  .vtab {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    padding: 2.5px 8px;
+    line-height: 1.2;
+    cursor: pointer;
+    transition: background 140ms ease, color 140ms ease;
+  }
+  .vtab.active {
+    background: var(--neon-cyan);
+    color: #05070B;
+    box-shadow: var(--glow-cyan);
+  }
+  .hd-mid b {
+    color: var(--text);
+    font-weight: 600;
+  }
+  .hd-sep {
+    color: rgba(0, 240, 255, 0.35);
+  }
+  .hd-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: 0 0 auto;
+  }
+  .sync-txt {
+    font-size: 10px;
+    color: var(--dim);
+    letter-spacing: 0.06em;
+    font-variant-numeric: tabular-nums;
+    display: none;
+    white-space: nowrap;
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 8px;
+    background: rgba(0, 240, 255, 0.07);
+    border: 1px solid rgba(0, 240, 255, 0.34);
+    clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px);
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--neon-cyan);
+    letter-spacing: 0.12em;
+    line-height: 1.2;
+  }
+  .dot {
+    width: 6px;
+    height: 6px;
+    background: var(--neon-amber);
+    box-shadow: 0 0 7px var(--neon-amber);
+    flex: 0 0 auto;
+    animation: pulse 1.8s ease-in-out infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.35; transform: scale(0.85); }
+  }
+  body.live .dot { background: var(--neon-lime); box-shadow: var(--glow-lime); }
+  body.live .pill { color: var(--neon-lime); border-color: rgba(5, 255, 161, 0.38); background: rgba(5, 255, 161, 0.06); }
+  body.dead .dot { background: var(--neon-red); box-shadow: 0 0 10px var(--neon-red); animation-duration: 0.55s; }
+  body.dead .pill { color: var(--neon-red); border-color: rgba(255, 51, 85, 0.55); background: rgba(255, 51, 85, 0.12); }
+  body.dead .tag-deck { background: var(--neon-red); color: #FFF; box-shadow: 0 0 12px rgba(255, 51, 85, 0.6); }
+
+  .mode-btn {
+    appearance: none;
+    border: 1px solid rgba(252, 238, 10, 0.36);
+    background: rgba(252, 238, 10, 0.07);
+    color: var(--neon-yellow);
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    padding: 3px 7px;
+    line-height: 1.2;
+    cursor: pointer;
+    clip-path: polygon(0 0, calc(100% - 4px) 0, 100% 4px, 100% 100%, 4px 100%, 0 calc(100% - 4px));
+  }
+  .mode-btn:active {
+    background: var(--neon-yellow);
+    color: #05070B;
+  }
+  .dim-btn {
+    border-color: rgba(0, 240, 255, 0.34);
+    background: rgba(0, 240, 255, 0.06);
+    color: var(--neon-cyan);
+    padding: 3px 6px;
+  }
+  .dim-btn.is-on {
+    border-color: var(--neon-yellow);
+    background: rgba(252, 238, 10, 0.18);
+    color: var(--neon-yellow);
+  }
+  .dim-btn.is-off {
+    opacity: 0.55;
+  }
+
+  /* ---------- 主网格（竖屏默认垂直堆叠） ---------- */
+  .cockpit {
+    flex: 1 1 auto;
+    min-height: 0;
+    min-width: 0;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .col-mid, .col-right {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    min-height: 0;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  /* ---------- 赛博朋克 45° 双层真切角卡片 ---------- */
+  .card {
+    position: relative;
+    min-height: 0;
+    min-width: 0;
+    width: 100%;
+    max-width: 100%;
+    padding: 1px;
+    background: linear-gradient(
+      135deg,
+      var(--card-border-a) 0%,
+      var(--card-border-mid) 38%,
+      var(--card-border-mid) 70%,
+      var(--card-border-b) 100%
+    );
+    clip-path: polygon(
+      0 0,
+      calc(100% - var(--cut-md)) 0,
+      100% var(--cut-md),
+      100% 100%,
+      var(--cut-md) 100%,
+      0 calc(100% - var(--cut-md))
+    );
+    display: flex;
+    flex-direction: column;
+  }
+  .card-gpu, .card-top {
+    background: linear-gradient(
+      135deg,
+      var(--card-border-b) 0%,
+      var(--card-border-mid) 45%,
+      var(--card-border-a) 100%
+    );
+  }
+  .card.alert-hot {
+    background: linear-gradient(135deg, var(--neon-red) 0%, var(--neon-amber) 50%, var(--neon-red) 100%) !important;
+    animation: alertBlink 1.1s ease-in-out infinite;
+  }
+  @keyframes alertBlink {
+    0%, 100% { filter: brightness(1); }
+    50% { filter: brightness(1.32); }
+  }
+  .alert-tag {
+    display: none;
+    margin-left: 5px;
+    padding: 1px 4px;
+    font-size: 8.5px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: #FFF;
+    background: var(--neon-red);
+    box-shadow: 0 0 8px rgba(255, 51, 85, 0.75);
+  }
+  .card.alert-hot .alert-tag { display: inline-block; }
+
+  .card-in {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+    min-width: 0;
+    width: 100%;
+    padding: 8px 10px;
+    background:
+      radial-gradient(120% 90% at 0% 0%, var(--glow-rad-1), transparent 55%),
+      linear-gradient(180deg, var(--card-bg-top), var(--card-bg-bot));
+    clip-path: polygon(
+      0 0,
+      calc(100% - 9.5px) 0,
+      100% 9.5px,
+      100% 100%,
+      9.5px 100%,
+      0 calc(100% - 9.5px)
+    );
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    overflow: hidden;
+  }
+  .card-gpu .card-in,
+  .card-top .card-in {
+    background:
+      radial-gradient(120% 90% at 0% 0%, var(--glow-rad-2), transparent 55%),
+      linear-gradient(180deg, var(--card-alt-top), var(--card-bg-bot));
+  }
+  /* 卡片左上霓虹光条 */
+  .card-in::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 34px;
+    height: 2px;
+    background: var(--neon-cyan);
+    box-shadow: 0 0 8px var(--neon-cyan);
+  }
+  .card-gpu .card-in::before,
+  .card-top .card-in::before {
+    background: var(--neon-magenta);
+    box-shadow: 0 0 8px var(--neon-magenta);
+  }
+  .card-mem .card-in::before {
+    background: var(--neon-yellow);
+    box-shadow: 0 0 8px var(--neon-yellow);
+  }
+
+  /* 卡片标题行 */
+  .card-hd {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    flex: 0 0 auto;
+    min-width: 0;
+  }
+  .label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-family: var(--font-display);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    color: var(--text);
+    text-transform: uppercase;
+    white-space: nowrap;
+    flex: 0 0 auto;
+  }
+  .idx {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--neon-cyan);
+    opacity: 0.85;
+  }
+  .card-gpu .idx, .card-top .idx { color: var(--neon-magenta); }
+  .card-mem .idx { color: var(--neon-yellow); }
+
+  .meta {
+    font-size: 10.5px;
+    color: var(--muted);
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    min-width: 0;
+    flex: 0 1 auto;
+  }
+
+  /* ---------- 语义状态色 ---------- */
+  .c-ok { color: var(--neon-cyan); text-shadow: var(--glow-cyan); }
+  .c-warn { color: var(--neon-yellow) !important; text-shadow: var(--glow-yellow) !important; }
+  .c-bad { color: var(--neon-magenta) !important; text-shadow: var(--glow-magenta) !important; }
+
+  /* ---------- SVG 战术弧形仪表 ---------- */
+  .gauge-box {
+    position: relative;
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .gauge-cpu { width: 92px; height: 92px; }
+  .gauge-gpu { width: 66px; height: 66px; }
+  .gauge-svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+    overflow: visible;
+  }
+  .gauge-track {
+    fill: none;
+    stroke: rgba(0, 240, 255, 0.13);
+    stroke-width: 7.5;
+    stroke-linecap: butt;
+  }
+  .card-gpu .gauge-track { stroke: rgba(255, 42, 109, 0.14); }
+  .gauge-ticks {
+    fill: none;
+    stroke: rgba(0, 240, 255, 0.30);
+    stroke-width: 1.5;
+  }
+  .card-gpu .gauge-ticks { stroke: rgba(255, 42, 109, 0.30); }
+  .gauge-arc {
+    fill: none;
+    stroke: var(--neon-cyan);
+    stroke-width: 7.5;
+    stroke-linecap: butt;
+    filter: drop-shadow(0 0 4px rgba(0, 240, 255, 0.65));
+    transition: stroke-dashoffset 340ms cubic-bezier(.2, .8, .2, 1), stroke 240ms ease;
+  }
+  .card-gpu .gauge-arc {
+    stroke: var(--neon-cyan);
+  }
+  .gauge-arc.hi {
+    stroke: var(--neon-yellow);
+    filter: drop-shadow(0 0 5px rgba(252, 238, 10, 0.65));
+  }
+  .gauge-arc.max {
+    stroke: var(--neon-magenta);
+    filter: drop-shadow(0 0 6px rgba(255, 42, 109, 0.78));
+  }
+  .gauge-center {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding-top: 4px;
+  }
+  .gauge-num {
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    line-height: 0.95;
+    color: var(--text-strong);
+    text-shadow: var(--glow-cyan);
+    display: flex;
+    align-items: baseline;
+  }
+  .gauge-cpu .gauge-num { font-size: 27px; }
+  .gauge-gpu .gauge-num { font-size: 20px; }
+  .gauge-num i {
+    font-style: normal;
+    font-size: 11px;
+    color: var(--muted);
+    margin-left: 1px;
+    text-shadow: none;
+  }
+  .gauge-sub {
+    font-size: 8.5px;
+    letter-spacing: 0.16em;
+    color: var(--dim);
+    margin-top: 2px;
+  }
+
+  /* ---------- CPU 面板细节 ---------- */
+  .cpu-hero {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: 0 0 auto;
+  }
+  .cpu-specs {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .chip-tag {
+    display: inline-block;
+    align-self: flex-start;
+    max-width: 100%;
+    padding: 2px 6px;
+    background: rgba(0, 240, 255, 0.09);
+    border-left: 2px solid var(--neon-cyan);
+    color: var(--neon-cyan);
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .spec-list {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .spec-cell {
+    background: rgba(0, 240, 255, 0.04);
+    border: 1px solid rgba(0, 240, 255, 0.12);
+    padding: 3px 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+  }
+  .spec-k {
+    font-size: 9px;
+    color: var(--dim);
+    letter-spacing: 0.06em;
+  }
+  .spec-v {
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.15;
+    white-space: nowrap;
+  }
+
+  /* 示波器曲线容器 */
+  .wave-box {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 44px;
+    background: rgba(3, 8, 14, 0.65);
+    border: 1px solid rgba(0, 240, 255, 0.14);
+    overflow: hidden;
+  }
+  .wave-tag {
+    position: absolute;
+    top: 3px;
+    left: 5px;
+    font-size: 8.5px;
+    letter-spacing: 0.12em;
+    color: var(--dim);
+    pointer-events: none;
+    z-index: 2;
+  }
+  .wave-scale {
+    position: absolute;
+    top: 3px;
+    right: 5px;
+    font-size: 8.5px;
+    letter-spacing: 0.06em;
+    color: var(--dim);
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+    z-index: 2;
+  }
+  .spark {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  .spark-cyan {
+    stroke: var(--neon-cyan);
+    filter: drop-shadow(0 0 3px var(--neon-cyan));
+  }
+  .spark-mag {
+    stroke: var(--neon-magenta);
+    filter: drop-shadow(0 0 3px var(--neon-magenta));
+  }
+  .wave-dot {
+    position: absolute;
+    right: 2px;
+    top: 50%;
+    width: 6px;
+    height: 6px;
+    margin-top: -3px;
+    border-radius: 50%;
+    background: var(--neon-yellow);
+    box-shadow: 0 0 8px var(--neon-yellow), 0 0 0 2px rgba(252, 238, 10, 0.25);
+    pointer-events: none;
+    transition: top 260ms cubic-bezier(.2, .8, .2, 1);
+    z-index: 3;
+  }
+
+  /* 每核频谱柱 */
+  .cores-wrap {
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .cores-hd {
+    display: flex;
+    justify-content: space-between;
+    font-size: 9px;
+    letter-spacing: 0.12em;
+    color: var(--dim);
+  }
+  .cores {
+    display: flex;
+    gap: 2.5px;
+    height: 28px;
+    align-items: stretch;
+  }
+  .core {
+    position: relative;
+    flex: 1 1 0;
+    background: rgba(0, 240, 255, 0.07);
+    border-top: 1px solid rgba(0, 240, 255, 0.22);
+    display: flex;
+    align-items: flex-end;
+    overflow: hidden;
+  }
+  /* LED 格栅遮罩 */
+  .core::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: repeating-linear-gradient(
+      180deg,
+      transparent 0 3px,
+      rgba(4, 8, 14, 0.68) 3px 4.5px
+    );
+    pointer-events: none;
+  }
+  .core b {
+    display: block;
+    width: 100%;
+    height: 6%;
+    background: var(--neon-cyan);
+    box-shadow: var(--glow-cyan);
+    transition: height 220ms cubic-bezier(.2, .8, .2, 1);
+  }
+  .core b.hi {
+    background: var(--neon-yellow);
+    box-shadow: var(--glow-yellow);
+  }
+  .core b.max {
+    background: var(--neon-magenta);
+    box-shadow: var(--glow-magenta);
+  }
+
+  /* ---------- GPU 面板细节 ---------- */
+  .gpu-main {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  .gpu-grid {
+    flex: 1 1 auto;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px 5px;
+    min-width: 0;
+  }
+  .g-stat {
+    background: rgba(255, 42, 109, 0.045);
+    border-left: 2px solid rgba(255, 42, 109, 0.35);
+    padding: 3px 5px;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .g-stat.cyan-edge {
+    background: rgba(0, 240, 255, 0.045);
+    border-left-color: rgba(0, 240, 255, 0.42);
+  }
+  .g-k {
+    font-size: 8.5px;
+    color: var(--dim);
+    letter-spacing: 0.06em;
+  }
+  .g-v {
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--text-strong);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    line-height: 1.2;
+  }
+
+  /* ---------- 分段 LED 霓虹进度条 ---------- */
+  .bar-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    flex: 0 0 auto;
+  }
+  .bar-hd {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    font-size: 9.5px;
+    color: var(--dim);
+    letter-spacing: 0.08em;
+    font-variant-numeric: tabular-nums;
+  }
+  .bar-hd b { color: var(--muted); font-weight: 600; }
+  .bar {
+    position: relative;
+    height: 8px;
+    background: rgba(0, 240, 255, 0.07);
+    border: 1px solid rgba(0, 240, 255, 0.18);
+    overflow: hidden;
+    flex: 0 0 auto;
+  }
+  .bar::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: repeating-linear-gradient(
+      90deg,
+      transparent 0 5px,
+      rgba(4, 7, 12, 0.72) 5px 7px
+    );
+    pointer-events: none;
+  }
+  .bar > i {
+    display: block;
+    height: 100%;
+    width: 0%;
+    background: var(--neon-cyan);
+    box-shadow: var(--glow-cyan);
+    transition: width 280ms cubic-bezier(.2, .8, .2, 1);
+  }
+  .bar > i.hi {
+    background: var(--neon-yellow);
+    box-shadow: var(--glow-yellow);
+  }
+  .bar > i.max {
+    background: var(--neon-magenta);
+    box-shadow: var(--glow-magenta);
+  }
+
+  /* ---------- 内存 & 磁盘 ---------- */
+  .mem-hero {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 0 0 auto;
+  }
+  .mem-pct {
+    width: 56px;
+    font-family: var(--mono);
+    font-size: 22px;
+    font-weight: 700;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    color: var(--neon-cyan);
+    text-shadow: var(--glow-cyan);
+    flex: 0 0 56px;
+    white-space: nowrap;
+  }
+  .mem-pct i {
+    font-style: normal;
+    font-size: 11px;
+    color: var(--muted);
+    margin-left: 1px;
+    text-shadow: none;
+  }
+  .mem-bar-col {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .mem-bar-col .bar { height: 10px; }
+
+  .disks {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px 10px;
+    align-content: center;
+  }
+  .disk {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+  }
+  .disk-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 4px;
+    font-size: 10.5px;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+  }
+  .disk .dn {
+    font-family: var(--font-display);
+    font-weight: 700;
+    color: var(--text-strong);
+    letter-spacing: 0.04em;
+  }
+  .disk .df {
+    font-size: 9.5px;
+    color: var(--dim);
+    margin-left: auto;
+    white-space: nowrap;
+  }
+  .disk .dv {
+    font-family: var(--mono);
+    font-weight: 700;
+    color: var(--neon-cyan);
+    width: 32px;
+    flex: 0 0 32px;
+    text-align: right;
+  }
+  .disk .bar { height: 5px; }
+
+  /* ---------- 网络 ---------- */
+  .net-rates {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    flex: 0 0 auto;
+  }
+  .net-cell {
+    background: rgba(0, 240, 255, 0.045);
+    border-left: 2px solid var(--neon-cyan);
+    padding: 3px 5px;
+    min-width: 0;
+  }
+  .net-cell.tx {
+    background: rgba(255, 42, 109, 0.05);
+    border-left-color: var(--neon-magenta);
+  }
+  .net-lbl {
+    font-size: 9px;
+    letter-spacing: 0.1em;
+    color: var(--neon-cyan);
+    display: flex;
+    align-items: center;
+    gap: 3px;
+  }
+  .net-cell.tx .net-lbl { color: var(--neon-magenta); }
+  .netv {
+    font-family: var(--mono);
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--text-strong);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    line-height: 1.25;
+    display: block;
+  }
+  .card-net .wave-box { min-height: 40px; }
+
+  /* ---------- 进程 TOP ---------- */
+  .procs {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 5px;
+  }
+  .procs li {
+    display: flex;
+    flex-direction: column;
+    gap: 2.5px;
+    min-width: 0;
+  }
+  .p-top {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    font-size: 11px;
+    line-height: 1.15;
+    font-variant-numeric: tabular-nums;
+  }
+  .p-rank {
+    font-size: 9px;
+    color: var(--dim);
+    flex: 0 0 auto;
+  }
+  .pn {
+    color: var(--text);
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .pm {
+    font-size: 9.5px;
+    color: var(--dim);
+    width: 38px;
+    text-align: right;
+    flex: 0 0 38px;
+  }
+  .pv {
+    font-family: var(--mono);
+    font-weight: 700;
+    font-size: 11.5px;
+    color: var(--neon-magenta);
+    text-shadow: 0 0 6px rgba(255, 42, 109, 0.45);
+    width: 34px;
+    text-align: right;
+    flex: 0 0 34px;
+  }
+  .p-track {
+    height: 3px;
+    background: rgba(255, 42, 109, 0.14);
+    overflow: hidden;
+  }
+  .p-track i {
+    display: block;
+    height: 100%;
+    background: linear-gradient(90deg, var(--neon-cyan), var(--neon-magenta));
+    box-shadow: 0 0 6px rgba(255, 42, 109, 0.7);
+    transition: width 260ms ease;
+  }
+  .procs-empty {
+    color: var(--dim);
+    font-size: 11px;
+    text-align: center;
+    padding: 16px 0;
+    letter-spacing: 0.1em;
+  }
+
+  /* ---------- 极简待机模式（OLED 省电 + 远距大字） ---------- */
+  .mini-stage {
+    display: none;
+    flex: 1 1 auto;
+    min-height: 0;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 18px;
+    padding: 8px 16px;
+  }
+  .mini-clock-row {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    font-family: var(--font-display);
+    font-variant-numeric: tabular-nums;
+  }
+  .mini-time {
+    font-size: clamp(58px, 19vh, 96px);
+    font-weight: 700;
+    line-height: 0.92;
+    letter-spacing: 0.04em;
+    color: var(--neon-cyan);
+    text-shadow: 0 0 18px rgba(0, 240, 255, 0.38);
+  }
+  .mini-sec {
+    font-size: clamp(22px, 7vh, 34px);
+    font-weight: 700;
+    color: var(--neon-yellow);
+    text-shadow: 0 0 10px rgba(252, 238, 10, 0.35);
+  }
+  .mini-tiles {
+    width: 100%;
+    max-width: 720px;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+  }
+  .mini-tile {
+    padding: 10px 12px;
+    background: rgba(10, 16, 24, 0.72);
+    border: 1px solid rgba(0, 240, 255, 0.18);
+    border-top: 2px solid var(--neon-cyan);
+    clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .mini-tile.t-gpu { border-top-color: var(--neon-magenta); }
+  .mini-tile.t-mem { border-top-color: var(--neon-yellow); }
+  .mini-tile.t-net { border-top-color: var(--neon-lime); }
+  .mini-k {
+    font-size: 10px;
+    letter-spacing: 0.16em;
+    color: var(--dim);
+  }
+  .mini-v {
+    font-family: var(--font-display);
+    font-size: 28px;
+    font-weight: 700;
+    line-height: 1.05;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-strong);
+  }
+  .mini-s {
+    font-size: 10.5px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  body[data-mode="mini"] { background: var(--bg-deep); }
+  body[data-mode="mini"] .bg-grid,
+  body[data-mode="mini"] .scan,
+  body[data-mode="mini"] .beam { opacity: 0.18; }
+  body[data-mode="mini"] .cockpit,
+  body[data-mode="mini"] .deck-stage { display: none !important; }
+  body[data-mode="mini"] .mini-stage { display: flex; }
+
+  /* ---------- V2.0 DECK 无线触控中控台 ---------- */
+  .deck-stage {
+    display: none;
+    flex: 1 1 auto;
+    min-height: 0;
+    min-width: 0;
+    flex-direction: column;
+    gap: 8px;
+  }
+  body[data-view="deck"] .cockpit { display: none !important; }
+  body[data-view="deck"] .deck-stage { display: flex; }
+
+  /* 顶部媒体 + 音量条 */
+  .deck-media {
+    flex: 0 0 auto;
+    padding: 1px;
+    background: linear-gradient(135deg, var(--card-border-a), var(--card-border-mid) 50%, var(--card-border-b));
+    clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 9px 100%, 0 calc(100% - 9px));
+  }
+  .deck-media-in {
+    background: linear-gradient(180deg, var(--card-bg-top), var(--card-bg-bot));
+    clip-path: polygon(0 0, calc(100% - 8.5px) 0, 100% 8.5px, 100% 100%, 8.5px 100%, 0 calc(100% - 8.5px));
+    padding: 7px 10px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .media-btns {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex: 0 0 auto;
+  }
+  .mbtn {
+    appearance: none;
+    border: 1px solid var(--card-border-a);
+    background: rgba(0, 240, 255, 0.07);
+    color: var(--text-strong);
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 700;
+    height: 32px;
+    min-width: 36px;
+    padding: 0 9px;
+    cursor: pointer;
+    clip-path: polygon(0 0, calc(100% - 5px) 0, 100% 5px, 100% 100%, 5px 100%, 0 calc(100% - 5px));
+    transition: transform 90ms ease, background 120ms ease;
+  }
+  .mbtn.play {
+    min-width: 48px;
+    border-color: var(--neon-yellow);
+    background: rgba(252, 238, 10, 0.14);
+    color: var(--neon-yellow);
+  }
+  .mbtn.is-muted {
+    border-color: var(--neon-red);
+    background: rgba(255, 51, 85, 0.22);
+    color: var(--neon-red);
+  }
+  .mbtn:active { transform: scale(0.92); background: var(--neon-cyan); color: #05070B; }
+
+  .vol-wrap {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .vol-slider {
+    -webkit-appearance: none;
+    appearance: none;
+    flex: 1 1 auto;
+    min-width: 60px;
+    height: 8px;
+    background: rgba(0, 240, 255, 0.14);
+    border: 1px solid var(--card-border-a);
+    outline: none;
+    cursor: pointer;
+  }
+  .vol-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 14px;
+    height: 20px;
+    background: var(--neon-yellow);
+    box-shadow: var(--glow-yellow);
+    border: 0;
+    cursor: pointer;
+    clip-path: polygon(0 0, 100% 0, 100% 75%, 70% 100%, 0 100%);
+  }
+  .vol-pct {
+    width: 40px;
+    flex: 0 0 40px;
+    text-align: right;
+    font-family: var(--mono);
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--neon-cyan);
+    font-variant-numeric: tabular-nums;
+  }
+  .deck-toast {
+    flex: 0 0 auto;
+    max-width: 136px;
+    font-size: 10px;
+    letter-spacing: 0.06em;
+    color: var(--neon-lime);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding: 3px 7px;
+    border-left: 2px solid var(--neon-lime);
+    background: rgba(5, 255, 161, 0.07);
+  }
+
+  /* 4×2 赛博触控宏按键矩阵 */
+  .deck-grid {
+    flex: 1 1 auto;
+    min-height: 0;
+    min-width: 0;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .deck-key {
+    appearance: none;
+    border: 0;
+    padding: 1px;
+    text-align: left;
+    cursor: pointer;
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    background: linear-gradient(135deg, var(--key-c, var(--neon-cyan)), var(--card-border-mid) 58%, var(--key-c, var(--neon-cyan)));
+    clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+    transition: transform 90ms ease, filter 120ms ease;
+    display: flex;
+  }
+  .deck-key[data-color="cyan"]    { --key-c: var(--neon-cyan); }
+  .deck-key[data-color="yellow"]  { --key-c: var(--neon-yellow); }
+  .deck-key[data-color="magenta"] { --key-c: var(--neon-magenta); }
+  .deck-key[data-color="lime"]    { --key-c: var(--neon-lime); }
+  .deck-key.is-alert              { --key-c: var(--neon-red); }
+
+  .deck-key:active,
+  .deck-key.fired {
+    transform: scale(0.95);
+    filter: brightness(1.38);
+  }
+  .deck-key-in {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    padding: 8px 10px;
+    background:
+      radial-gradient(95% 80% at 15% 10%, rgba(255, 255, 255, 0.045), transparent 60%),
+      linear-gradient(180deg, var(--card-bg-top), var(--card-bg-bot));
+    clip-path: polygon(0 0, calc(100% - 9.5px) 0, 100% 9.5px, 100% 100%, 9.5px 100%, 0 calc(100% - 9.5px));
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    overflow: hidden;
+  }
+  .deck-key.is-alert .deck-key-in {
+    background:
+      radial-gradient(100% 90% at 50% 40%, rgba(255, 51, 85, 0.24), transparent 70%),
+      linear-gradient(180deg, rgba(32, 8, 14, 0.96), rgba(14, 4, 7, 0.98));
+  }
+  .deck-key-in::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0;
+    width: 30px; height: 2px;
+    background: var(--key-c);
+    box-shadow: 0 0 8px var(--key-c);
+  }
+  .dk-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 9px;
+    color: var(--dim);
+    letter-spacing: 0.1em;
+  }
+  .dk-dot {
+    width: 6px;
+    height: 6px;
+    background: var(--key-c);
+    box-shadow: 0 0 7px var(--key-c);
+  }
+  .dk-mid {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .dk-ico {
+    font-size: 20px;
+    line-height: 1;
+    color: var(--key-c);
+    text-shadow: 0 0 8px var(--key-c);
+    flex: 0 0 auto;
+  }
+  .dk-lbl {
+    font-family: var(--mono);
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--text-strong);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .dk-sub {
+    font-size: 9.5px;
+    color: var(--muted);
+    letter-spacing: 0.1em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .deck-key.is-alert .dk-sub { color: var(--neon-red); font-weight: 700; }
+
+  /* 可选 PIN 弹窗（仅当 config.json 配了 pin 时才弹出） */
+  .pin-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    background: rgba(2, 4, 8, 0.84);
+    display: none;
+    align-items: center;
+    justify-content: center;
+  }
+  .pin-modal.open { display: flex; }
+  .pin-card {
+    width: 280px;
+    padding: 16px;
+    background: var(--card-bg-top);
+    border: 1px solid var(--neon-yellow);
+    clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .pin-title { font-size: 13px; font-weight: 700; color: var(--neon-yellow); letter-spacing: 0.1em; }
+  .pin-input {
+    width: 100%;
+    padding: 7px 10px;
+    background: rgba(0, 0, 0, 0.5);
+    border: 1px solid var(--neon-cyan);
+    color: var(--text-strong);
+    font-family: var(--mono);
+    font-size: 16px;
+    letter-spacing: 0.3em;
+    text-align: center;
+    outline: none;
+  }
+  .pin-actions { display: flex; gap: 8px; justify-content: flex-end; }
+
+  /* ---------- 横屏三栏非对称赛博驾驶舱（针对手机横屏 720x340 ~ 1024x600 精调） ---------- */
+  @media (orientation: landscape) and (min-width: 560px) {
+    .app {
+      padding: max(6px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(7px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+      gap: 6px;
+    }
+    .hd-mid { display: flex; }
+
+    .cockpit {
+      display: grid;
+      grid-template-columns: minmax(0, 1.16fr) minmax(0, 1.04fr) minmax(0, 0.94fr);
+      grid-template-rows: minmax(0, 1fr);
+      gap: 8px;
+    }
+    .card-cpu { height: 100%; }
+    .col-mid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: minmax(0, 1.04fr) minmax(0, 0.96fr);
+      gap: 7px;
+    }
+    .col-right {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: minmax(0, 0.92fr) minmax(0, 1.08fr);
+      gap: 7px;
+    }
+  }
+
+  /* 紧凑手机横屏（如 640~745px 宽，荣耀/华为浏览器真实横屏） */
+  @media (orientation: landscape) and (min-width: 560px) and (max-width: 745px) {
+    .app { padding: 5px 8px 6px; gap: 5px; }
+    .cockpit { gap: 6px; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1.02fr) minmax(0, 0.96fr); }
+    .col-mid, .col-right { gap: 6px; }
+    .card-in { padding: 6px 8px; gap: 5px; }
+    .clock { font-size: 21px; }
+    .gauge-cpu { width: 78px; height: 78px; }
+    .gauge-cpu .gauge-num { font-size: 23px; }
+    .gauge-gpu { width: 58px; height: 58px; }
+    .gauge-gpu .gauge-num { font-size: 18px; }
+    .cpu-hero { gap: 7px; }
+    .spec-v { font-size: 11px; }
+    .g-v { font-size: 11px; }
+    .mem-pct { width: 48px; flex: 0 0 48px; font-size: 19px; }
+    .netv { font-size: 12px; }
+    .cores { height: 22px; }
+    .pm { width: 32px; flex: 0 0 32px; font-size: 9px; }
+    .pv { width: 30px; flex: 0 0 30px; font-size: 11px; }
+    .deck-toast { display: none; }
+    .dk-lbl { font-size: 13px; }
+    .dk-ico { font-size: 18px; }
+  }
+
+  /* 750px 以上显示 UP 运行时长 */
+  @media (orientation: landscape) and (min-width: 750px) {
+    .hd-up { display: inline; }
+  }
+
+  /* 稍大横屏（830px+ 才显示 SYNC 时间戳并放宽字号） */
+  @media (orientation: landscape) and (min-width: 830px) and (min-height: 380px) {
+    .app { padding: 8px 14px 9px; gap: 8px; }
+    .sync-txt { display: inline; }
+    .clock { font-size: 28px; }
+    .gauge-cpu { width: 102px; height: 102px; }
+    .gauge-cpu .gauge-num { font-size: 32px; }
+    .gauge-gpu { width: 74px; height: 74px; }
+    .gauge-gpu .gauge-num { font-size: 24px; }
+    .card-in { padding: 9px 12px; gap: 7px; }
+    .cores { height: 34px; }
+    .mem-pct { width: 64px; flex: 0 0 64px; font-size: 26px; }
+    .netv { font-size: 16px; }
+  }
+
+  /* 竖屏精调（390x844 等手机立屏） */
+  @media (orientation: portrait), (max-width: 559px) {
+    .hd-mid { display: flex; }
+    .hd-date { display: none; }
+    .cockpit {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .card-cpu { flex: 1.55 1 0; }
+    .col-mid { flex: 1.9 1 0; }
+    .card-gpu { flex: 1 1 0; }
+    .card-mem { flex: 0.95 1 0; }
+    .col-right { flex: 1.75 1 0; }
+    .card-net { flex: 0.9 1 0; }
+    .card-top { flex: 1 1 0; }
+    .mini-tiles { grid-template-columns: repeat(2, 1fr); }
+    .deck-media-in { flex-wrap: wrap; }
+    .deck-toast { display: none; }
+    .deck-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(4, minmax(0, 1fr)); }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body data-mode="full" data-theme="night" data-view="hud">
+<div class="bg-grid" aria-hidden="true"></div>
+<div class="fx" aria-hidden="true">
+  <div class="scan"></div>
+  <div class="beam"></div>
+  <div class="vignette"></div>
+</div>
+<div class="reticle tl" aria-hidden="true"></div>
+<div class="reticle tr" aria-hidden="true"></div>
+<div class="reticle bl" aria-hidden="true"></div>
+<div class="reticle br" aria-hidden="true"></div>
+
+<div class="app" id="appStage">
+  <!-- 顶部战术状态栏 -->
+  <header class="hd">
+    <div class="hd-left">
+      <button class="tag-deck" id="themeBtn" type="button" title="点击切换赛博主题配色">CYBER//HUD</button>
+      <div class="clock-wrap">
+        <span class="clock" id="clock">--:--</span>
+        <span class="clock-sec" id="clockSec">:--</span>
+      </div>
+      <span class="hd-date" id="date">--</span>
+    </div>
+
+    <div class="hd-mid">
+      <div class="view-tabs" role="tablist" aria-label="视图切换">
+        <button class="vtab active" id="tabHud" type="button" data-view="hud">HUD</button>
+        <button class="vtab" id="tabDeck" type="button" data-view="deck">DECK</button>
+      </div>
+      <span class="hd-up" id="uptime">UP --</span>
+    </div>
+
+    <div class="hd-right">
+      <span class="sync-txt" id="stamp">SYNC --:--:--</span>
+      <span class="pill"><i class="dot"></i><span id="conn">INIT</span></span>
+      <button class="mode-btn dim-btn" id="dimBtn" type="button" title="夜间低光（自动/开启/关闭）">◐</button>
+      <button class="mode-btn" id="modeBtn" type="button" title="切换极简待机模式">MINI</button>
+      <button class="mode-btn" id="fsBtn" type="button" title="全屏/退出全屏">⛶</button>
+    </div>
+  </header>
+
+  <!-- 完整三栏驾驶舱 -->
+  <main class="cockpit">
+    <!-- 左栏：CPU 核心主监控 -->
+    <section class="card card-cpu" id="cardCpu">
+      <div class="card-in">
+        <div class="card-hd">
+          <span class="label"><span class="idx">01//</span>CPU<span class="alert-tag" id="cpuAlert">▲ HIGH</span></span>
+          <span class="meta" id="cpuMeta">--</span>
+        </div>
+
+        <div class="cpu-hero">
+          <div class="gauge-box gauge-cpu">
+            <svg class="gauge-svg" viewBox="0 0 100 100" aria-hidden="true">
+              <circle class="gauge-ticks" cx="50" cy="50" r="46" stroke-dasharray="2 5.2" transform="rotate(135 50 50)"></circle>
+              <circle class="gauge-track" cx="50" cy="50" r="39" stroke-dasharray="183.78 245.04" transform="rotate(135 50 50)"></circle>
+              <circle class="gauge-arc" id="cpuArc" cx="50" cy="50" r="39" stroke-dasharray="183.78 245.04" stroke-dashoffset="183.78" transform="rotate(135 50 50)"></circle>
+            </svg>
+            <div class="gauge-center">
+              <div class="gauge-num" id="cpuVal"><span>--</span><i>%</i></div>
+              <span class="gauge-sub">LOAD</span>
+            </div>
+          </div>
+
+          <div class="cpu-specs">
+            <div class="chip-tag" id="cpuModel">CPU TELEMETRY</div>
+            <div class="spec-list">
+              <div class="spec-cell">
+                <span class="spec-k">PEAK</span>
+                <span class="spec-v" id="cpuPeak">--%</span>
+              </div>
+              <div class="spec-cell">
+                <span class="spec-k">AVG</span>
+                <span class="spec-v" id="cpuAvg">--%</span>
+              </div>
+              <div class="spec-cell">
+                <span class="spec-k">CLK</span>
+                <span class="spec-v" id="cpuGhz">--G</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="wave-box">
+          <span class="wave-tag">60S LOAD WAVE</span>
+          <span class="wave-scale">100%</span>
+          <span class="wave-dot" id="cpuDot" aria-hidden="true"></span>
+          <svg class="spark" id="cpuSpark" viewBox="0 0 100 36" preserveAspectRatio="none" aria-hidden="true">
+            <defs>
+              <linearGradient id="cpuGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" style="stop-color: var(--neon-cyan)" stop-opacity="0.34"></stop>
+                <stop offset="100%" style="stop-color: var(--neon-cyan)" stop-opacity="0.01"></stop>
+              </linearGradient>
+            </defs>
+            <line x1="0" y1="18" x2="100" y2="18" stroke="rgba(0,240,255,0.16)" stroke-width="0.8" stroke-dasharray="2 2" vector-effect="non-scaling-stroke"></line>
+            <path id="cpuFill" d="" fill="url(#cpuGrad)" stroke="none"></path>
+            <polyline id="cpuLine" class="spark-cyan" points="" fill="none" stroke="#00F0FF" stroke-width="1.6" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"></polyline>
+          </svg>
+        </div>
+
+        <div class="cores-wrap">
+          <div class="cores-hd">
+            <span id="coreLabel">THREADS</span>
+            <span id="coreActive">MATRIX LIVE</span>
+          </div>
+          <div class="cores" id="cores"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 中栏：GPU + 内存与磁盘 -->
+    <div class="col-mid">
+      <section class="card card-gpu" id="cardGpu">
+        <div class="card-in">
+          <div class="card-hd">
+            <span class="label"><span class="idx">02//</span>GPU<span class="alert-tag" id="gpuAlert">▲ HOT</span></span>
+            <span class="meta" id="gpuName">--</span>
+          </div>
+
+          <div class="gpu-main">
+            <div class="gauge-box gauge-gpu">
+              <svg class="gauge-svg" viewBox="0 0 100 100" aria-hidden="true">
+                <circle class="gauge-ticks" cx="50" cy="50" r="46" stroke-dasharray="2 6" transform="rotate(135 50 50)"></circle>
+                <circle class="gauge-track" cx="50" cy="50" r="39" stroke-dasharray="183.78 245.04" transform="rotate(135 50 50)"></circle>
+                <circle class="gauge-arc" id="gpuArc" cx="50" cy="50" r="39" stroke-dasharray="183.78 245.04" stroke-dashoffset="183.78" transform="rotate(135 50 50)"></circle>
+              </svg>
+              <div class="gauge-center">
+                <div class="gauge-num" id="gpuVal"><span>--</span><i>%</i></div>
+                <span class="gauge-sub">UTIL</span>
+              </div>
+            </div>
+
+            <div class="gpu-grid">
+              <div class="g-stat">
+                <span class="g-k">TEMP</span>
+                <span class="g-v" id="gpuTemp">--°C</span>
+              </div>
+              <div class="g-stat cyan-edge">
+                <span class="g-k">PWR</span>
+                <span class="g-v" id="gpuPwr">--W</span>
+              </div>
+              <div class="g-stat cyan-edge">
+                <span class="g-k">FAN</span>
+                <span class="g-v" id="gpuFan">--%</span>
+              </div>
+              <div class="g-stat">
+                <span class="g-k">VRAM</span>
+                <span class="g-v" id="gpuMem">--</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="bar-wrap">
+            <div class="bar-hd">
+              <span>VRAM ALLOC</span>
+              <b id="gpuMemPct">--%</b>
+            </div>
+            <div class="bar"><i id="gpuBar"></i></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card card-mem" id="cardMem">
+        <div class="card-in">
+          <div class="card-hd">
+            <span class="label"><span class="idx">03//</span>RAM · DISK<span class="alert-tag" id="memAlert">▲ FULL</span></span>
+            <span class="meta" id="memMeta">--</span>
+          </div>
+
+          <div class="mem-hero">
+            <div class="mem-pct" id="memPct"><span>--</span><i>%</i></div>
+            <div class="mem-bar-col">
+              <div class="bar"><i id="memBar"></i></div>
+            </div>
+          </div>
+
+          <div class="disks" id="disks"></div>
+        </div>
+      </section>
+    </div>
+
+    <!-- 右栏：网络示波器 + Top 进程 -->
+    <div class="col-right">
+      <section class="card card-net">
+        <div class="card-in">
+          <div class="card-hd">
+            <span class="label"><span class="idx">04//</span>NETLINK</span>
+            <span class="meta" id="netScale">RX / TX</span>
+          </div>
+
+          <div class="net-rates">
+            <div class="net-cell rx">
+              <span class="net-lbl">▼ RX</span>
+              <span class="netv" id="rx">--</span>
+            </div>
+            <div class="net-cell tx">
+              <span class="net-lbl">▲ TX</span>
+              <span class="netv" id="tx">--</span>
+            </div>
+          </div>
+
+          <div class="wave-box">
+            <span class="wave-tag">DUAL I/O</span>
+            <svg class="spark" id="netSpark" viewBox="0 0 100 36" preserveAspectRatio="none" aria-hidden="true">
+              <defs>
+                <linearGradient id="rxGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" style="stop-color: var(--neon-cyan)" stop-opacity="0.28"></stop>
+                  <stop offset="100%" style="stop-color: var(--neon-cyan)" stop-opacity="0.01"></stop>
+                </linearGradient>
+                <linearGradient id="txGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" style="stop-color: var(--neon-magenta)" stop-opacity="0.22"></stop>
+                  <stop offset="100%" style="stop-color: var(--neon-magenta)" stop-opacity="0.01"></stop>
+                </linearGradient>
+              </defs>
+              <line x1="0" y1="18" x2="100" y2="18" stroke="rgba(138,180,201,0.16)" stroke-width="0.8" stroke-dasharray="2 2" vector-effect="non-scaling-stroke"></line>
+              <path id="rxFill" d="" fill="url(#rxGrad)" stroke="none"></path>
+              <path id="txFill" d="" fill="url(#txGrad)" stroke="none"></path>
+              <polyline id="rxLine" class="spark-cyan" points="" fill="none" stroke="#00F0FF" stroke-width="1.5" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"></polyline>
+              <polyline id="txLine" class="spark-mag" points="" fill="none" stroke="#FF2A6D" stroke-width="1.4" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"></polyline>
+            </svg>
+          </div>
+        </div>
+      </section>
+
+      <section class="card card-top">
+        <div class="card-in">
+          <div class="card-hd">
+            <span class="label"><span class="idx">05//</span>PROCS</span>
+            <span class="meta">MEM · CPU</span>
+          </div>
+          <ul class="procs" id="procs"></ul>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- V2.0 DECK 无线触控宏键盘 + 媒体音量控制 -->
+  <section class="deck-stage" id="deckStage" aria-label="快捷控制台">
+    <div class="deck-media">
+      <div class="deck-media-in">
+        <div class="media-btns">
+          <button class="mbtn" type="button" data-media="prev" title="上一曲">⏮</button>
+          <button class="mbtn play" type="button" data-media="play_pause" title="播放/暂停">⏯</button>
+          <button class="mbtn" type="button" data-media="next" title="下一曲">⏭</button>
+        </div>
+        <div class="vol-wrap">
+          <button class="mbtn" id="volMuteBtn" type="button" data-media="mute" title="静音/取消静音">🔊</button>
+          <input class="vol-slider" id="volSlider" type="range" min="0" max="100" value="0" aria-label="系统音量">
+          <span class="vol-pct" id="volPct">--%</span>
+        </div>
+        <span class="deck-toast" id="deckToast">DECK READY</span>
+      </div>
+    </div>
+    <div class="deck-grid" id="deckGrid"></div>
+  </section>
+
+  <!-- 可选 PIN 验证弹窗（仅 config.json 配了 pin 时弹出） -->
+  <div class="pin-modal" id="pinModal">
+    <div class="pin-card">
+      <span class="pin-title">DECK // 输入配对 PIN</span>
+      <input class="pin-input" id="pinInput" type="password" inputmode="numeric" maxlength="8" placeholder="PIN">
+      <div class="pin-actions">
+        <button class="mode-btn" id="pinCancel" type="button">取消</button>
+        <button class="mode-btn" id="pinOk" type="button">确认</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 极简待机模式 -->
+  <section class="mini-stage" aria-label="极简状态">
+    <div class="mini-clock-row">
+      <span class="mini-time" id="miniClock">--:--</span>
+      <span class="mini-sec" id="miniSec">:--</span>
+    </div>
+    <div class="mini-tiles">
+      <div class="mini-tile">
+        <span class="mini-k">CPU LOAD</span>
+        <span class="mini-v" id="miniCpu">--%</span>
+        <span class="mini-s" id="miniCpuSub">--</span>
+      </div>
+      <div class="mini-tile t-gpu">
+        <span class="mini-k">GPU UTIL</span>
+        <span class="mini-v" id="miniGpu">--%</span>
+        <span class="mini-s" id="miniGpuSub">--</span>
+      </div>
+      <div class="mini-tile t-mem">
+        <span class="mini-k">MEMORY</span>
+        <span class="mini-v" id="miniMem">--%</span>
+        <span class="mini-s" id="miniMemSub">--</span>
+      </div>
+      <div class="mini-tile t-net">
+        <span class="mini-k">NETLINK</span>
+        <span class="mini-v" id="miniNet">--</span>
+        <span class="mini-s" id="miniNetSub">--</span>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var ARC_LEN = 183.78;
+  var MAX_POINTS = 48;
+  var MAX_DISKS = 4;
+  var MAX_PROCS = 4;
+
+  var cpuHist = [];
+  var rxHist = [];
+  var txHist = [];
+  var coreEls = [];
+  var diskEls = {};
+  var cpuHotTicks = 0;
+
+  var THEMES = [
+    { id: 'night',   tag: 'CYBER//HUD',  title: '夜城青黄' },
+    { id: 'arasaka', tag: 'ARASAKA//',   title: '荒坂红黑' },
+    { id: 'matrix',  tag: 'MATRIX//',    title: '骇客矩阵' },
+    { id: 'stealth', tag: 'STEALTH//',   title: '暗夜低光' }
+  ];
+  var DIM_MODES = ['auto', 'on', 'off'];
+  var ORBIT = [[0,0],[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1]];
+  var orbitIdx = 0;
+  var deckButtons = [];
+  var deckAudio = { volume: 0, muted: false, micMuted: false };
+  var volDragging = false;
+  var volTimer = null;
+  var toastTimer = null;
+  var pendingAction = null;
+  var savedPin = '';
+  var knownVer = null;
+  try { savedPin = localStorage.getItem('cyberhud.pin') || ''; } catch (e) {}
+
+  function fmtBytes(bps, compact) {
+    if (bps < 1024) return Math.round(bps) + (compact ? 'B' : ' B/s');
+    if (bps < 1048576) return (bps / 1024).toFixed(bps < 10240 ? 1 : 0) + (compact ? 'K' : ' KB/s');
+    if (bps < 1073741824) return (bps / 1048576).toFixed(1) + (compact ? 'M' : ' MB/s');
+    return (bps / 1073741824).toFixed(2) + (compact ? 'G' : ' GB/s');
+  }
+
+  function cleanCpuName(name) {
+    if (!name) return 'CPU CORE';
+    return name
+      .replace(/\(R\)|\(TM\)|CPU|Processor|@/gi, '')
+      .replace(/\d+\.\d+GHz/gi, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .replace(/^Intel Core /i, '')
+      .replace(/^AMD Ryzen /i, 'Ryzen ');
+  }
+
+  function cleanGpuName(name) {
+    if (!name) return 'NO GPU';
+    return name.replace(/NVIDIA GeForce /i, '').replace(/AMD Radeon /i, '').trim();
+  }
+
+  function cleanProcName(name) {
+    return (name || '').replace(/\.exe$/i, '');
+  }
+
+  function fmtUptime(min) {
+    var m = min || 0;
+    var d = Math.floor(m / 1440);
+    var h = Math.floor((m % 1440) / 60);
+    var mm = m % 60;
+    if (d > 0) return 'UP ' + d + 'D ' + h + 'H';
+    if (h > 0) return 'UP ' + h + 'H ' + String(mm).padStart(2, '0') + 'M';
+    return 'UP ' + mm + 'M';
+  }
+
+  function markText(el, val, warnAt, badAt) {
+    if (!el) return;
+    var w = warnAt || 70, b = badAt || 88;
+    el.classList.toggle('c-warn', val >= w && val < b);
+    el.classList.toggle('c-bad', val >= b);
+  }
+
+  function markBar(el, val, warnAt, badAt) {
+    if (!el) return;
+    var w = warnAt || 70, b = badAt || 88;
+    el.classList.toggle('hi', val >= w && val < b);
+    el.classList.toggle('max', val >= b);
+  }
+
+  function setGauge(arcEl, numEl, pct) {
+    var p = Math.max(0, Math.min(100, Number(pct) || 0));
+    var offset = ARC_LEN * (1 - p / 100);
+    if (arcEl) {
+      arcEl.style.strokeDashoffset = offset.toFixed(2);
+      markBar(arcEl, p);
+    }
+    if (numEl) {
+      numEl.firstElementChild.textContent = Math.round(p);
+      markText(numEl, p);
+    }
+  }
+
+  function drawLine(lineEl, fillEl, dotEl, data, maxVal) {
+    if (!lineEl || !fillEl || data.length < 2) return;
+    var W = 100, H = 36;
+    var stepX = W / (MAX_POINTS - 1);
+    var pts = [];
+    for (var i = 0; i < data.length; i++) {
+      var x = W - (data.length - 1 - i) * stepX;
+      var ratio = Math.max(0, Math.min(1, data[i] / maxVal));
+      var y = H - ratio * (H - 5) - 2.5;
+      pts.push([x.toFixed(2), y.toFixed(2)]);
+    }
+    var d = 'M' + pts[0][0] + ',' + pts[0][1];
+    for (var j = 1; j < pts.length; j++) d += ' L' + pts[j][0] + ',' + pts[j][1];
+    lineEl.setAttribute('points', pts.map(function (p) { return p[0] + ',' + p[1]; }).join(' '));
+    fillEl.setAttribute('d', d + ' L' + pts[pts.length - 1][0] + ',' + H + ' L' + pts[0][0] + ',' + H + ' Z');
+    if (dotEl) {
+      var lastY = parseFloat(pts[pts.length - 1][1]);
+      dotEl.style.top = (lastY / H * 100).toFixed(2) + '%';
+    }
+  }
+
+  function ensureCores(n) {
+    if (coreEls.length === n || !n) return;
+    var box = $('cores');
+    box.innerHTML = '';
+    coreEls = [];
+    for (var i = 0; i < n; i++) {
+      var d = document.createElement('div');
+      d.className = 'core';
+      var b = document.createElement('b');
+      d.appendChild(b);
+      box.appendChild(d);
+      coreEls.push(b);
+    }
+    $('coreLabel').textContent = 'THREADS [' + n + ']';
+  }
+
+  function renderDisks(disks) {
+    var box = $('disks');
+    (disks || []).slice(0, MAX_DISKS).forEach(function (d) {
+      var row = diskEls[d.name];
+      if (!row) {
+        row = document.createElement('div');
+        row.className = 'disk';
+        row.innerHTML =
+          '<div class="disk-top"><span class="dn"></span><span class="df"></span><span class="dv"></span></div>' +
+          '<div class="bar"><i></i></div>';
+        box.appendChild(row);
+        diskEls[d.name] = row;
+      }
+      row.querySelector('.dn').textContent = d.name;
+      row.querySelector('.df').textContent = typeof d.free === 'number' ? Math.round(d.free) + 'G' : '';
+      var dv = row.querySelector('.dv');
+      dv.textContent = d.pct + '%';
+      markText(dv, d.pct, 75, 90);
+      var bar = row.querySelector('.bar > i');
+      bar.style.width = d.pct + '%';
+      markBar(bar, d.pct, 75, 90);
+    });
+  }
+
+  function render(d) {
+    if (d.ver) {
+      if (knownVer === null) knownVer = d.ver;
+      else if (knownVer !== d.ver) {
+        location.replace('/?v=' + encodeURIComponent(d.ver));
+        return;
+      }
+    }
+    document.body.classList.remove('dead');
+    document.body.classList.add('live');
+    $('conn').textContent = 'ONLINE';
+
+    var cpu = d.cpu || {}, mem = d.mem || {}, gpu = d.gpu || {}, net = d.net || {};
+    var cpuTotal = Number(cpu.total) || 0;
+    var cpuShort = cleanCpuName(cpu.name);
+
+    $('cpuModel').textContent = cpuShort;
+    $('cpuMeta').textContent = (cpu.count ? cpu.count + 'T' : '') + (cpu.ghz ? ' · ' + cpu.ghz + 'GHz' : '');
+    $('cpuGhz').textContent = cpu.ghz ? cpu.ghz + 'G' : '--';
+    setGauge($('cpuArc'), $('cpuVal'), cpuTotal);
+
+    var cores = cpu.cores || [];
+    ensureCores(cores.length);
+    var peakCore = 0;
+    cores.forEach(function (v, i) {
+      if (v > peakCore) peakCore = v;
+      if (!coreEls[i]) return;
+      coreEls[i].style.height = Math.max(6, v) + '%';
+      markBar(coreEls[i], v);
+    });
+    $('cpuPeak').textContent = Math.round(peakCore) + '%';
+    markText($('cpuPeak'), peakCore);
+
+    if (cpuHist.length === 0) {
+      for (var s = 0; s < MAX_POINTS - 1; s++) cpuHist.push(cpuTotal);
+    }
+    cpuHist.push(cpuTotal);
+    if (cpuHist.length > MAX_POINTS) cpuHist.shift();
+
+    var avg = cpuHist.reduce(function (a, b) { return a + b; }, 0) / cpuHist.length;
+    $('cpuAvg').textContent = Math.round(avg) + '%';
+    $('coreActive').textContent = 'PEAK ' + Math.round(peakCore) + '%';
+    drawLine($('cpuLine'), $('cpuFill'), $('cpuDot'), cpuHist, 100);
+
+    // GPU
+    if (gpu && typeof gpu.util === 'number') {
+      var gShort = cleanGpuName(gpu.name);
+      $('gpuName').textContent = gShort;
+      setGauge($('gpuArc'), $('gpuVal'), gpu.util);
+
+      var temp = gpu.temp || 0;
+      $('gpuTemp').textContent = temp ? temp + '°C' : '--';
+      markText($('gpuTemp'), temp, 72, 84);
+
+      $('gpuPwr').textContent = typeof gpu.power === 'number' && gpu.power > 0 ? Math.round(gpu.power) + 'W' : '--W';
+      $('gpuFan').textContent = typeof gpu.fan === 'number' ? gpu.fan + '%' : '--%';
+
+      var vUsedG = gpu.memUsed ? (gpu.memUsed / 1024).toFixed(1) : '0.0';
+      var vTotNum = gpu.memTot ? gpu.memTot / 1024 : 0;
+      var vTotG = vTotNum ? (Math.abs(vTotNum - Math.round(vTotNum)) < 0.05 ? String(Math.round(vTotNum)) : vTotNum.toFixed(1)) : '0';
+      $('gpuMem').textContent = vUsedG + '/' + vTotG + 'G';
+
+      var gp = gpu.memTot ? Math.round(gpu.memUsed / gpu.memTot * 100) : 0;
+      $('gpuMemPct').textContent = gp + '%';
+      $('gpuBar').style.width = gp + '%';
+      markBar($('gpuBar'), gp);
+
+      $('miniGpu').textContent = gpu.util + '%';
+      markText($('miniGpu'), gpu.util);
+      $('miniGpuSub').textContent = (temp ? temp + '°C' : '--') + ' · ' + vUsedG + 'G VRAM';
+    } else {
+      $('gpuName').textContent = 'GPU N/A';
+      $('gpuVal').firstElementChild.textContent = '--';
+      $('miniGpu').textContent = '--';
+      $('miniGpuSub').textContent = 'N/A';
+    }
+
+    // Memory & Disks
+    var memPct = Number(mem.pct) || 0;
+    var memUsedStr = typeof mem.used === 'number' ? mem.used.toFixed(1) : '0.0';
+    var memTotStr = typeof mem.total === 'number' ? mem.total.toFixed(1) : '0.0';
+    $('memMeta').textContent = memUsedStr + '/' + memTotStr + 'G';
+    $('memPct').firstElementChild.textContent = memPct;
+    markText($('memPct'), memPct);
+    $('memBar').style.width = memPct + '%';
+    markBar($('memBar'), memPct);
+    renderDisks(d.disks);
+
+    // Network
+    var rx = Number(net.rx) || 0;
+    var tx = Number(net.tx) || 0;
+    $('rx').textContent = fmtBytes(rx, false);
+    $('tx').textContent = fmtBytes(tx, false);
+
+    if (rxHist.length === 0) {
+      for (var k = 0; k < MAX_POINTS - 1; k++) { rxHist.push(0); txHist.push(0); }
+    }
+    rxHist.push(rx);
+    txHist.push(tx);
+    if (rxHist.length > MAX_POINTS) rxHist.shift();
+    if (txHist.length > MAX_POINTS) txHist.shift();
+
+    var netPeak = Math.max(
+      4096,
+      Math.max.apply(null, rxHist),
+      Math.max.apply(null, txHist)
+    ) * 1.2;
+    $('netScale').textContent = 'MAX ' + fmtBytes(netPeak, true);
+    drawLine($('rxLine'), $('rxFill'), null, rxHist, netPeak);
+    drawLine($('txLine'), $('txFill'), null, txHist, netPeak);
+
+    // Top Processes
+    var box = $('procs');
+    box.innerHTML = '';
+    var list = (d.top || []).slice(0, MAX_PROCS);
+    if (list.length === 0) {
+      box.innerHTML = '<li class="procs-empty">IDLE // NO HOT PROCS</li>';
+    } else {
+      var maxCpu = Math.max(100, list[0].cpu || 100);
+      list.forEach(function (p, idx) {
+        var li = document.createElement('li');
+        var w = Math.max(4, Math.min(100, Math.round((p.cpu / maxCpu) * 100)));
+        li.innerHTML =
+          '<div class="p-top">' +
+            '<span class="p-rank">0' + (idx + 1) + '</span>' +
+            '<span class="pn"></span>' +
+            '<span class="pm"></span>' +
+            '<span class="pv"></span>' +
+          '</div>' +
+          '<div class="p-track"><i style="width:' + w + '%"></i></div>';
+        li.querySelector('.pn').textContent = cleanProcName(p.name);
+        li.querySelector('.pm').textContent = p.mem ? p.mem + 'M' : '';
+        li.querySelector('.pv').textContent = p.cpu + '%';
+        box.appendChild(li);
+      });
+    }
+
+    // Header meta & Mini standby tiles
+    $('uptime').textContent = fmtUptime(d.uptimeMin);
+    $('stamp').textContent = 'SYNC ' + (d.ts || '--:--:--');
+
+    $('miniCpu').textContent = cpuTotal + '%';
+    markText($('miniCpu'), cpuTotal);
+    $('miniCpuSub').textContent = 'PEAK ' + Math.round(peakCore) + '% · ' + (cpu.ghz || '--') + 'GHz';
+
+    $('miniMem').textContent = memPct + '%';
+    markText($('miniMem'), memPct);
+    $('miniMemSub').textContent = (mem.used || 0) + ' / ' + (mem.total || 0) + ' GB';
+
+    $('miniNet').textContent = '↓ ' + fmtBytes(rx, true) + '/s';
+    $('miniNetSub').textContent = '↑ ' + fmtBytes(tx, true) + '/s';
+
+    // V1.5 异常阈值告警（CPU 连续 3 次 >=92% | GPU 温度 >=82°C | 内存 >=92% | 磁盘 >=94%）
+    cpuHotTicks = cpuTotal >= 92 ? cpuHotTicks + 1 : 0;
+    var cpuAlert = cpuHotTicks >= 3;
+    var gpuAlert = !!(gpu && typeof gpu.temp === 'number' && gpu.temp >= 82);
+    var diskFull = (d.disks || []).some(function (dk) { return dk.pct >= 94; });
+    var memAlert = memPct >= 92 || diskFull;
+
+    $('cardCpu').classList.toggle('alert-hot', cpuAlert);
+    $('cardGpu').classList.toggle('alert-hot', gpuAlert);
+    $('cardMem').classList.toggle('alert-hot', memAlert);
+    $('memAlert').textContent = memPct >= 92 ? '▲ RAM' : '▲ DISK';
+    document.body.classList.toggle('has-alert', cpuAlert || gpuAlert || memAlert);
+  }
+
+  function offline() {
+    document.body.classList.remove('live');
+    document.body.classList.add('dead');
+    $('conn').textContent = 'LOST';
+    $('stamp').textContent = 'RETRYING...';
+  }
+
+  function tick() {
+    fetch('/api/metrics?t=' + Date.now(), { cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error('http'); return r.json(); })
+      .then(function (d) { if (d && d.ok) render(d); else offline(); })
+      .catch(offline);
+  }
+
+  function clock() {
+    var n = new Date();
+    var hh = String(n.getHours()).padStart(2, '0');
+    var mm = String(n.getMinutes()).padStart(2, '0');
+    var ss = String(n.getSeconds()).padStart(2, '0');
+    var hm = hh + ':' + mm;
+    $('clock').textContent = hm;
+    $('clockSec').textContent = ':' + ss;
+    $('miniClock').textContent = hm;
+    $('miniSec').textContent = ':' + ss;
+    var week = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][n.getDay()];
+    $('date').textContent = n.getFullYear() + '.' +
+      String(n.getMonth() + 1).padStart(2, '0') + '.' +
+      String(n.getDate()).padStart(2, '0') + ' ' + week;
+  }
+
+  function applyTheme(id) {
+    var t = THEMES.find(function (x) { return x.id === id; }) || THEMES[0];
+    document.documentElement.setAttribute('data-theme', t.id);
+    document.body.setAttribute('data-theme', t.id);
+    $('themeBtn').textContent = t.tag;
+    $('themeBtn').title = '当前主题：' + t.title + '（点击切换）';
+    try { localStorage.setItem('cyberhud.theme', t.id); } catch (e) {}
+  }
+
+  function applyDim(mode) {
+    var m = DIM_MODES.indexOf(mode) >= 0 ? mode : 'auto';
+    var hr = new Date().getHours();
+    var isNightHour = hr >= 23 || hr < 7;
+    var active = m === 'on' || (m === 'auto' && isNightHour);
+    document.body.classList.toggle('night-dim', active);
+    var btn = $('dimBtn');
+    btn.classList.toggle('is-on', m === 'on');
+    btn.classList.toggle('is-off', m === 'off');
+    btn.textContent = m === 'on' ? '☽' : (m === 'off' ? '☀' : '◐');
+    btn.title = m === 'auto' ? '夜间自动降光 (23:00-07:00)' : (m === 'on' ? '夜间低光：已开启' : '夜间低光：已关闭');
+    try { localStorage.setItem('cyberhud.dim', m); } catch (e) {}
+  }
+
+  function pixelShift() {
+    orbitIdx = (orbitIdx + 1) % ORBIT.length;
+    var pt = ORBIT[orbitIdx];
+    $('appStage').style.transform = 'translate3d(' + pt[0] + 'px,' + pt[1] + 'px,0)';
+  }
+
+  // ---------- V2.0 DECK 视图切换、媒体音量与宏按键 ----------
+  function showToast(msg) {
+    var el = $('deckToast');
+    if (!el) return;
+    el.textContent = msg || 'OK';
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.textContent = 'DECK READY'; }, 2400);
+  }
+
+  function setView(view) {
+    var v = view === 'deck' ? 'deck' : 'hud';
+    if (document.body.dataset.mode === 'mini') {
+      document.body.dataset.mode = 'full';
+      $('modeBtn').textContent = 'MINI';
+    }
+    document.body.setAttribute('data-view', v);
+    $('tabHud').classList.toggle('active', v === 'hud');
+    $('tabDeck').classList.toggle('active', v === 'deck');
+    try { localStorage.setItem('cyberhud.view', v); } catch (e) {}
+    if (v === 'deck') fetchDeck();
+  }
+
+  function syncAudioUI(audio) {
+    if (!audio) return;
+    deckAudio = audio;
+    if (!volDragging) {
+      $('volSlider').value = audio.volume || 0;
+    }
+    $('volPct').textContent = (audio.volume || 0) + '%';
+    var mbtn = $('volMuteBtn');
+    mbtn.textContent = audio.muted ? '🔇' : '🔊';
+    mbtn.classList.toggle('is-muted', !!audio.muted);
+
+    // 同步麦克风闭麦按钮状态
+    var micKeys = document.querySelectorAll('.deck-key[data-type="mic_mute"]');
+    micKeys.forEach(function (btn) {
+      btn.classList.toggle('is-alert', !!audio.micMuted);
+      var sub = btn.querySelector('.dk-sub');
+      if (sub) sub.textContent = audio.micMuted ? 'MIC MUTED' : 'MIC LIVE';
+    });
+  }
+
+  function renderDeckButtons(list) {
+    var sig = JSON.stringify(list);
+    if (sig === renderDeckButtons._last) {
+      syncAudioUI(deckAudio);
+      return;
+    }
+    renderDeckButtons._last = sig;
+    deckButtons = list || [];
+    var grid = $('deckGrid');
+    grid.innerHTML = '';
+    deckButtons.forEach(function (b, i) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'deck-key';
+      btn.setAttribute('data-id', b.id);
+      btn.setAttribute('data-color', b.color || 'cyan');
+      btn.setAttribute('data-type', b.type || '');
+      btn.innerHTML =
+        '<span class="deck-key-in">' +
+          '<span class="dk-top"><span>K0' + (i + 1) + '</span><i class="dk-dot"></i></span>' +
+          '<span class="dk-mid"><span class="dk-ico"></span><span class="dk-lbl"></span></span>' +
+          '<span class="dk-sub"></span>' +
+        '</span>';
+      btn.querySelector('.dk-ico').textContent = b.icon || '◆';
+      btn.querySelector('.dk-lbl').textContent = b.label || b.id;
+      btn.querySelector('.dk-sub').textContent = b.sub || '';
+      btn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        btn.classList.add('fired');
+        setTimeout(function () { btn.classList.remove('fired'); }, 180);
+        if (navigator.vibrate) try { navigator.vibrate(15); } catch (err) {}
+        sendDeckAction({ id: b.id });
+      });
+      grid.appendChild(btn);
+    });
+    syncAudioUI(deckAudio);
+  }
+
+  function fetchDeck() {
+    fetch('/api/deck?t=' + Date.now(), { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        if (!d || !d.ok) return;
+        deckAudio = d.audio || deckAudio;
+        renderDeckButtons(d.buttons || []);
+        syncAudioUI(d.audio);
+      })
+      .catch(function () {});
+  }
+
+  function sendDeckAction(payload) {
+    fetch('/api/deck/action', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Cyber-Pin': savedPin
+      },
+      body: JSON.stringify(payload)
+    })
+      .then(function (r) { return r.json().then(function (d) { return { status: r.status, data: d }; }); })
+      .then(function (res) {
+        if (res.status === 403 && res.data && res.data.pinRequired) {
+          pendingAction = payload;
+          $('pinInput').value = '';
+          $('pinModal').classList.add('open');
+          setTimeout(function () { $('pinInput').focus(); }, 60);
+          return;
+        }
+        if (res.data && res.data.audio) syncAudioUI(res.data.audio);
+        if (res.data && res.data.msg) showToast(res.data.msg);
+      })
+      .catch(function () { showToast('发送失败'); });
+  }
+
+  $('tabHud').addEventListener('click', function (e) { e.stopPropagation(); setView('hud'); });
+  $('tabDeck').addEventListener('click', function (e) { e.stopPropagation(); setView('deck'); });
+
+  document.querySelectorAll('.mbtn[data-media]').forEach(function (btn) {
+    btn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      if (navigator.vibrate) try { navigator.vibrate(12); } catch (err) {}
+      sendDeckAction({ media: btn.getAttribute('data-media') });
+    });
+  });
+
+  $('volSlider').addEventListener('pointerdown', function () { volDragging = true; });
+  $('volSlider').addEventListener('pointerup', function () { volDragging = false; });
+  $('volSlider').addEventListener('input', function (e) {
+    var v = Number(e.target.value) || 0;
+    $('volPct').textContent = v + '%';
+    clearTimeout(volTimer);
+    volTimer = setTimeout(function () { sendDeckAction({ volume: v }); }, 65);
+  });
+  $('volSlider').addEventListener('change', function (e) {
+    volDragging = false;
+    sendDeckAction({ volume: Number(e.target.value) || 0 });
+  });
+
+  $('pinCancel').addEventListener('click', function () {
+    pendingAction = null;
+    $('pinModal').classList.remove('open');
+  });
+  $('pinOk').addEventListener('click', function () {
+    savedPin = $('pinInput').value.trim();
+    try { localStorage.setItem('cyberhud.pin', savedPin); } catch (e) {}
+    $('pinModal').classList.remove('open');
+    if (pendingAction) {
+      var act = pendingAction;
+      pendingAction = null;
+      sendDeckAction(act);
+    }
+  });
+
+  // 左右滑动手势切换 HUD <-> DECK（避开音量滑块拖动）
+  var touchStartX = 0, touchStartY = 0, touchSkip = false;
+  document.addEventListener('touchstart', function (e) {
+    if (!e.touches || e.touches.length !== 1) return;
+    var tgt = e.target;
+    touchSkip = !!(tgt && (tgt.id === 'volSlider' || (tgt.closest && tgt.closest('.pin-modal'))));
+    touchStartX = e.touches[0].clientX;
+    touchStartY = e.touches[0].clientY;
+  }, { passive: true });
+  document.addEventListener('touchend', function (e) {
+    if (touchSkip || !e.changedTouches || !e.changedTouches.length) return;
+    var dx = e.changedTouches[0].clientX - touchStartX;
+    var dy = e.changedTouches[0].clientY - touchStartY;
+    if (Math.abs(dx) > 64 && Math.abs(dx) > Math.abs(dy) * 1.6) {
+      setView(dx < 0 ? 'deck' : 'hud');
+    }
+  }, { passive: true });
+
+  function toggleMode() {
+    var b = document.body;
+    var next = b.dataset.mode === 'mini' ? 'full' : 'mini';
+    b.dataset.mode = next;
+    $('modeBtn').textContent = next === 'mini' ? 'FULL' : 'MINI';
+    setTimeout(tick, 60);
+  }
+
+  $('themeBtn').addEventListener('click', function (e) {
+    e.stopPropagation();
+    var cur = document.body.getAttribute('data-theme') || 'night';
+    var idx = THEMES.findIndex(function (x) { return x.id === cur; });
+    applyTheme(THEMES[(idx + 1) % THEMES.length].id);
+  });
+
+  $('dimBtn').addEventListener('click', function (e) {
+    e.stopPropagation();
+    var cur = 'auto';
+    try { cur = localStorage.getItem('cyberhud.dim') || 'auto'; } catch (err) {}
+    var idx = DIM_MODES.indexOf(cur);
+    applyDim(DIM_MODES[(idx + 1) % DIM_MODES.length]);
+  });
+
+  $('modeBtn').addEventListener('click', function (e) {
+    e.stopPropagation();
+    toggleMode();
+  });
+
+  $('fsBtn').addEventListener('click', function (e) {
+    e.stopPropagation();
+    var doc = document;
+    var el = doc.documentElement;
+    if (!doc.fullscreenElement && !doc.webkitFullscreenElement) {
+      var req = el.requestFullscreen || el.webkitRequestFullscreen;
+      if (req) req.call(el).catch(function () {});
+      if (screen.orientation && screen.orientation.lock) {
+        screen.orientation.lock('landscape').catch(function () {});
+      }
+    } else {
+      var exit = doc.exitFullscreen || doc.webkitExitFullscreen;
+      if (exit) exit.call(doc).catch(function () {});
+    }
+  });
+
+  document.addEventListener('dblclick', function (e) {
+    var tgt = e.target;
+    if (tgt && tgt.closest && (tgt.closest('.deck-stage') || tgt.closest('button') || tgt.closest('input'))) return;
+    toggleMode();
+  });
+
+  try {
+    applyTheme(localStorage.getItem('cyberhud.theme') || 'night');
+    applyDim(localStorage.getItem('cyberhud.dim') || 'auto');
+    setView(localStorage.getItem('cyberhud.view') || 'hud');
+  } catch (e) {
+    applyTheme('night');
+    applyDim('auto');
+    setView('hud');
+  }
+
+  clock();
+  setInterval(clock, 1000);
+  setInterval(function () {
+    var m = 'auto';
+    try { m = localStorage.getItem('cyberhud.dim') || 'auto'; } catch (e) {}
+    if (m === 'auto') applyDim('auto');
+  }, 60000);
+  setInterval(pixelShift, 60000);
+  tick();
+  setInterval(tick, 1200);
+  fetchDeck();
+  setInterval(function () {
+    if (document.body.getAttribute('data-view') === 'deck') fetchDeck();
+  }, 3000);
+})();
+</script>
+</body>
+</html>

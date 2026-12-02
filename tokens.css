@@ -1,0 +1,153 @@
+/* ==========================================================================
+   CYBER//HUD V1.5 主题变量系统
+   支持 4 套赛博风格一键切换：night（夜城青黄）| arasaka（荒坂红黑）| matrix（骇客矩阵）| stealth（暗夜低光）
+   ========================================================================== */
+
+:root,
+[data-theme="night"] {
+  /* 底色与面板 */
+  --bg: #04060A;
+  --bg-deep: #020306;
+  --card-bg-top: rgba(12, 20, 32, 0.96);
+  --card-bg-bot: rgba(6, 10, 16, 0.98);
+  --card-alt-top: rgba(12, 18, 30, 0.96);
+  --card-border-a: rgba(0, 240, 255, 0.48);
+  --card-border-mid: rgba(0, 240, 255, 0.14);
+  --card-border-b: rgba(255, 42, 109, 0.36);
+  --grid-line: rgba(0, 240, 255, 0.038);
+  --glow-rad-1: rgba(0, 240, 255, 0.085);
+  --glow-rad-2: rgba(255, 42, 109, 0.075);
+  --glow-rad-3: rgba(252, 238, 10, 0.035);
+  --scan-opacity: 1;
+  --beam-opacity: 0.65;
+
+  /* 文字层级 */
+  --text: #E6FAFF;
+  --text-strong: #FFFFFF;
+  --muted: #8AB4C9;
+  --dim: #5D8298;
+
+  /* 霓虹三原色 + 状态语义色 */
+  --neon-cyan: #00F0FF;
+  --neon-yellow: #FCEE0A;
+  --neon-magenta: #FF2A6D;
+  --neon-lime: #05FFA1;
+  --neon-amber: #FFB800;
+  --neon-red: #FF3355;
+
+  /* 柔和精准光晕 */
+  --glow-cyan: 0 0 10px rgba(0, 240, 255, 0.50);
+  --glow-yellow: 0 0 10px rgba(252, 238, 10, 0.45);
+  --glow-magenta: 0 0 10px rgba(255, 42, 109, 0.55);
+  --glow-lime: 0 0 8px rgba(5, 255, 161, 0.55);
+
+  /* 字体：强等宽数字优先，避免手机端数字变化引起抖动 */
+  --mono: ui-monospace, "Cascadia Mono", "Roboto Mono", "SF Mono", "JetBrains Mono",
+    Consolas, "DejaVu Sans Mono", "PingFang SC", "Microsoft YaHei", monospace;
+  --font-display: var(--mono);
+  --font: var(--mono);
+
+  /* 切角尺寸 */
+  --cut-sm: 6px;
+  --cut-md: 10px;
+  --cut-lg: 14px;
+}
+
+/* 主题 2：荒坂红黑（Arasaka Tactical Crimson） */
+[data-theme="arasaka"] {
+  --bg: #070305;
+  --bg-deep: #030102;
+  --card-bg-top: rgba(26, 10, 14, 0.96);
+  --card-bg-bot: rgba(11, 5, 7, 0.98);
+  --card-alt-top: rgba(22, 10, 16, 0.96);
+  --card-border-a: rgba(255, 42, 75, 0.56);
+  --card-border-mid: rgba(255, 42, 75, 0.16);
+  --card-border-b: rgba(255, 184, 0, 0.38);
+  --grid-line: rgba(255, 42, 75, 0.045);
+  --glow-rad-1: rgba(255, 42, 75, 0.11);
+  --glow-rad-2: rgba(255, 184, 0, 0.06);
+  --glow-rad-3: rgba(255, 42, 75, 0.05);
+
+  --text: #FFE9EE;
+  --text-strong: #FFFFFF;
+  --muted: #C7919D;
+  --dim: #8D5C68;
+
+  --neon-cyan: #FF2E55;
+  --neon-yellow: #FFB800;
+  --neon-magenta: #FF6B35;
+  --neon-lime: #38F29A;
+  --neon-amber: #FFB800;
+  --neon-red: #FF1E38;
+
+  --glow-cyan: 0 0 11px rgba(255, 46, 85, 0.55);
+  --glow-yellow: 0 0 10px rgba(255, 184, 0, 0.45);
+  --glow-magenta: 0 0 10px rgba(255, 107, 53, 0.55);
+}
+
+/* 主题 3：骇客矩阵（Matrix Phosphor Green） */
+[data-theme="matrix"] {
+  --bg: #020804;
+  --bg-deep: #010402;
+  --card-bg-top: rgba(7, 22, 12, 0.96);
+  --card-bg-bot: rgba(3, 10, 6, 0.98);
+  --card-alt-top: rgba(8, 24, 15, 0.96);
+  --card-border-a: rgba(0, 255, 102, 0.50);
+  --card-border-mid: rgba(0, 255, 102, 0.15);
+  --card-border-b: rgba(0, 229, 176, 0.36);
+  --grid-line: rgba(0, 255, 102, 0.042);
+  --glow-rad-1: rgba(0, 255, 102, 0.09);
+  --glow-rad-2: rgba(0, 229, 176, 0.06);
+  --glow-rad-3: rgba(184, 255, 44, 0.04);
+
+  --text: #DCFFE8;
+  --text-strong: #F4FFF7;
+  --muted: #7BB892;
+  --dim: #4D8060;
+
+  --neon-cyan: #00FF66;
+  --neon-yellow: #C8FF2E;
+  --neon-magenta: #00E5B0;
+  --neon-lime: #00FF66;
+  --neon-amber: #FFD000;
+  --neon-red: #FF3B5C;
+
+  --glow-cyan: 0 0 10px rgba(0, 255, 102, 0.48);
+  --glow-yellow: 0 0 10px rgba(200, 255, 46, 0.42);
+  --glow-magenta: 0 0 10px rgba(0, 229, 176, 0.48);
+}
+
+/* 主题 4：暗夜低光（Stealth OLED 夜间护眼） */
+[data-theme="stealth"] {
+  --bg: #020305;
+  --bg-deep: #010102;
+  --card-bg-top: rgba(8, 12, 17, 0.96);
+  --card-bg-bot: rgba(4, 6, 9, 0.98);
+  --card-alt-top: rgba(9, 12, 17, 0.96);
+  --card-border-a: rgba(92, 164, 184, 0.30);
+  --card-border-mid: rgba(92, 164, 184, 0.10);
+  --card-border-b: rgba(176, 98, 122, 0.24);
+  --grid-line: rgba(92, 164, 184, 0.018);
+  --glow-rad-1: rgba(76, 166, 184, 0.03);
+  --glow-rad-2: rgba(176, 98, 122, 0.025);
+  --glow-rad-3: transparent;
+  --scan-opacity: 0.2;
+  --beam-opacity: 0;
+
+  --text: #B4CBD4;
+  --text-strong: #D0E4EC;
+  --muted: #6C8996;
+  --dim: #49616D;
+
+  --neon-cyan: #54AEC2;
+  --neon-yellow: #B89D4F;
+  --neon-magenta: #BD5978;
+  --neon-lime: #4EAD82;
+  --neon-amber: #B89D4F;
+  --neon-red: #D94B61;
+
+  --glow-cyan: none;
+  --glow-yellow: none;
+  --glow-magenta: none;
+  --glow-lime: none;
+}
