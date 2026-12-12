@@ -452,10 +452,11 @@ def _proc_snapshot():
 class Collector(threading.Thread):
     """后台采集线程，结果放在 self.data / self._json_bytes，供 HTTP 层零拷贝读取。"""
 
-    def __init__(self, interval=1.2, app_ver: str = ""):
+    def __init__(self, interval=1.2, app_ver: str = "", notice_getter=None):
         super().__init__(daemon=True)
         self.interval = interval
         self.app_ver = app_ver
+        self._notice_getter = notice_getter
         self._cpu_name = _cpu_model()
         self.data = {"ok": False, "ts": "", "cpu": {"name": self._cpu_name, "total": 0, "cores": []}}
         if app_ver:
@@ -470,6 +471,18 @@ class Collector(threading.Thread):
         self._gpu_cache = None
         self._gpu_tick = 0
         self.started = time.time()
+
+    def refresh_notice(self):
+        """通知状态变更时立即刷新预序列化快照，让下一次轮询零延迟看到新通知。"""
+        if not self._notice_getter:
+            return
+        with self._lock:
+            notice = self._notice_getter()
+            if notice:
+                self.data["notice"] = notice
+            else:
+                self.data.pop("notice", None)
+            self._json_bytes = json.dumps(self.data, ensure_ascii=False).encode("utf-8")
 
     def snapshot(self):
         with self._lock:
@@ -557,6 +570,10 @@ class Collector(threading.Thread):
         }
         if self.app_ver:
             data["ver"] = self.app_ver
+        if self._notice_getter:
+            notice = self._notice_getter()
+            if notice:
+                data["notice"] = notice
         encoded = json.dumps(data, ensure_ascii=False).encode("utf-8")
         with self._lock:
             self.data = data

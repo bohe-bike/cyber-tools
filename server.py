@@ -16,10 +16,11 @@ import os
 import socket
 import sys
 import threading
+import time
 import webbrowser
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
-from deck import DeckManager
+from deck import DeckManager, get_clipboard_text, set_clipboard_text
 from metrics import Collector
 
 try:
@@ -73,10 +74,53 @@ def _parse_args(argv):
     return opts
 
 
-APP_VER = "2.0.3"
+class NoticeBox:
+    """线程安全的本地通知槽（POST /api/notify 推送，自动随 /api/metrics 下发到副屏）。"""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._seq = 0
+        self._item = None
+
+    def push(self, title: str, msg: str, level: str = "info", ttl: int = 15) -> dict:
+        lvl = str(level or "info").strip().lower()
+        if lvl not in ("info", "ok", "warn", "alert"):
+            lvl = "info"
+        ttl_s = max(3, min(300, int(ttl or 15)))
+        now = time.time()
+        with self._lock:
+            self._seq += 1
+            self._item = {
+                "id": self._seq,
+                "title": str(title or "SYSTEM NOTICE").strip()[:60] or "SYSTEM NOTICE",
+                "msg": str(msg or "").strip()[:280],
+                "level": lvl,
+                "ttl": ttl_s,
+                "ts": time.strftime("%H:%M:%S"),
+                "_exp": now + ttl_s,
+            }
+            return {k: v for k, v in self._item.items() if not k.startswith("_")}
+
+    def clear(self):
+        with self._lock:
+            self._item = None
+
+    def current(self):
+        now = time.time()
+        with self._lock:
+            if not self._item:
+                return None
+            if now >= self._item["_exp"]:
+                self._item = None
+                return None
+            return {k: v for k, v in self._item.items() if not k.startswith("_")}
+
+
+APP_VER = "2.1.0"
 ROOT = _resolve_root()
 BUNDLE = _bundle_dir()
-collector = Collector(interval=1.2, app_ver=APP_VER)
+notice_box = NoticeBox()
+collector = Collector(interval=1.2, app_ver=APP_VER, notice_getter=notice_box.current)
 deck_mgr = DeckManager()
 ACTIVE_PORT = 8848
 ACTIVE_HOST = "0.0.0.0"
@@ -308,6 +352,16 @@ class Handler(SimpleHTTPRequestHandler):
         if path in ("/api/deck", "/api/deck/"):
             self._send_json(200, deck_mgr.state())
             return
+        if path in ("/api/clipboard", "/api/clipboard/"):
+            pin = self.headers.get("X-Cyber-Pin", "")
+            if not deck_mgr.check_pin(pin):
+                self._send_json(403, {"ok": False, "pinRequired": True, "msg": "需要正确的 PIN 码"})
+                return
+            self._send_json(200, {"ok": True, "text": get_clipboard_text()})
+            return
+        if path in ("/api/notify", "/api/notify/"):
+            self._send_json(200, {"ok": True, "notice": notice_box.current()})
+            return
         if path in ("/connect", "/connect/", "/qr"):
             body = _render_connect_page(ACTIVE_HOST, ACTIVE_PORT)
             self.send_response(200)
@@ -321,8 +375,71 @@ class Handler(SimpleHTTPRequestHandler):
             self.path = "/index.html"
         super().do_GET()
 
+    def _read_body_json(self):
+        length = min(131072, int(self.headers.get("Content-Length", "0") or 0))
+        raw = self.rfile.read(length) if length > 0 else b"{}"
+        text = raw.decode("utf-8", errors="replace").strip()
+        if not text:
+            return {}
+        try:
+            return json.loads(text)
+        except Exception:
+            return {"_raw": text}
+
+    def _is_local_client(self) -> bool:
+        try:
+            ip = self.client_address[0]
+            return ip in ("127.0.0.1", "::1", "localhost")
+        except Exception:
+            return False
+
     def do_POST(self):
         path = self.path.split("?")[0]
+        if path in ("/api/notify", "/api/notify/"):
+            if not self._is_local_client():
+                pin = self.headers.get("X-Cyber-Pin", "")
+                if not deck_mgr.check_pin(pin):
+                    self._send_json(403, {"ok": False, "pinRequired": True, "msg": "需要正确的 PIN 码"})
+                    return
+            payload = self._read_body_json()
+            if not isinstance(payload, dict):
+                payload = {"msg": str(payload)}
+            msg = payload.get("msg") or payload.get("message") or payload.get("text") or payload.get("_raw") or ""
+            title = payload.get("title") or "SYSTEM NOTICE"
+            level = payload.get("level") or "info"
+            ttl = payload.get("ttl") or 15
+            if not str(msg).strip():
+                self._send_json(400, {"ok": False, "msg": "missing msg"})
+                return
+            try:
+                ttl_int = int(ttl)
+            except Exception:
+                ttl_int = 15
+            item = notice_box.push(title=title, msg=msg, level=level, ttl=ttl_int)
+            collector.refresh_notice()
+            self._send_json(200, {"ok": True, "notice": item})
+            return
+
+        if path in ("/api/notify/clear", "/api/notify/clear/"):
+            notice_box.clear()
+            collector.refresh_notice()
+            self._send_json(200, {"ok": True})
+            return
+
+        if path in ("/api/clipboard", "/api/clipboard/"):
+            pin = self.headers.get("X-Cyber-Pin", "")
+            if not deck_mgr.check_pin(pin):
+                self._send_json(403, {"ok": False, "pinRequired": True, "msg": "需要正确的 PIN 码"})
+                return
+            payload = self._read_body_json()
+            if not isinstance(payload, dict) or ("text" not in payload and "_raw" not in payload):
+                self._send_json(400, {"ok": False, "msg": "missing text"})
+                return
+            txt = payload["text"] if "text" in payload else payload.get("_raw", "")
+            ok = set_clipboard_text(txt)
+            self._send_json(200 if ok else 500, {"ok": ok, "msg": "已发送到电脑剪贴板" if ok else "写入剪贴板失败"})
+            return
+
         if path not in ("/api/deck/action", "/api/deck/action/"):
             self._send_json(404, {"ok": False, "msg": "not found"})
             return
