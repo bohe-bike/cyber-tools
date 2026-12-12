@@ -19,6 +19,92 @@ from ctypes import wintypes
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 ole32 = ctypes.WinDLL("ole32", use_last_error=True)
+kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+CF_UNICODETEXT = 13
+GMEM_MOVEABLE = 0x0002
+
+kernel32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
+kernel32.GlobalAlloc.restype = wintypes.HGLOBAL
+kernel32.GlobalLock.argtypes = [wintypes.HGLOBAL]
+kernel32.GlobalLock.restype = ctypes.c_void_p
+kernel32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
+kernel32.GlobalUnlock.restype = wintypes.BOOL
+
+user32.OpenClipboard.argtypes = [wintypes.HWND]
+user32.OpenClipboard.restype = wintypes.BOOL
+user32.CloseClipboard.argtypes = []
+user32.CloseClipboard.restype = wintypes.BOOL
+user32.EmptyClipboard.argtypes = []
+user32.EmptyClipboard.restype = wintypes.BOOL
+user32.GetClipboardData.argtypes = [wintypes.UINT]
+user32.GetClipboardData.restype = wintypes.HANDLE
+user32.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
+user32.SetClipboardData.restype = wintypes.HANDLE
+user32.IsClipboardFormatAvailable.argtypes = [wintypes.UINT]
+user32.IsClipboardFormatAvailable.restype = wintypes.BOOL
+
+_CLIP_LOCK = threading.Lock()
+MAX_CLIP_CHARS = 65536
+
+
+def get_clipboard_text() -> str:
+    """读取 Windows 系统剪贴板中的纯文本（纯 ctypes，非文本返回空字符串）。"""
+    with _CLIP_LOCK:
+        for _ in range(5):
+            if user32.OpenClipboard(None):
+                break
+            time.sleep(0.02)
+        else:
+            return ""
+        try:
+            if not user32.IsClipboardFormatAvailable(CF_UNICODETEXT):
+                return ""
+            hmem = user32.GetClipboardData(CF_UNICODETEXT)
+            if not hmem:
+                return ""
+            ptr = kernel32.GlobalLock(hmem)
+            if not ptr:
+                return ""
+            try:
+                text = ctypes.wstring_at(ptr)
+                return text[:MAX_CLIP_CHARS]
+            finally:
+                kernel32.GlobalUnlock(hmem)
+        except Exception:
+            return ""
+        finally:
+            user32.CloseClipboard()
+
+
+def set_clipboard_text(text: str) -> bool:
+    """写入纯文本到 Windows 系统剪贴板（纯 ctypes）。"""
+    s = str(text or "")[:MAX_CLIP_CHARS]
+    data = (s + "\0").encode("utf-16-le")
+    with _CLIP_LOCK:
+        for _ in range(5):
+            if user32.OpenClipboard(None):
+                break
+            time.sleep(0.02)
+        else:
+            return False
+        try:
+            user32.EmptyClipboard()
+            hmem = kernel32.GlobalAlloc(GMEM_MOVEABLE, len(data))
+            if not hmem:
+                return False
+            ptr = kernel32.GlobalLock(hmem)
+            if not ptr:
+                return False
+            try:
+                ctypes.memmove(ptr, data, len(data))
+            finally:
+                kernel32.GlobalUnlock(hmem)
+            return bool(user32.SetClipboardData(CF_UNICODETEXT, hmem))
+        except Exception:
+            return False
+        finally:
+            user32.CloseClipboard()
 
 # ---------- CoreAudio COM GUID & vtable helpers ----------
 
@@ -449,27 +535,63 @@ def ensure_config_file() -> str:
     return path
 
 
+def _normalize_pages(raw: dict) -> list:
+    """将 config.json 中的 pages 或平铺 buttons 统一规范化为 [{"name": str, "buttons": [...]}]。"""
+    raw_pages = raw.get("pages")
+    if isinstance(raw_pages, list) and raw_pages:
+        pages = []
+        for idx, p in enumerate(raw_pages[:8]):
+            if not isinstance(p, dict):
+                continue
+            btns = [b for b in (p.get("buttons") or []) if isinstance(b, dict)][:8]
+            if not btns:
+                continue
+            name = str(p.get("name") or f"P{idx + 1}").strip() or f"P{idx + 1}"
+            pages.append({"name": name, "buttons": btns})
+        if pages:
+            return pages
+
+    raw_btns = raw.get("buttons")
+    btns = [b for b in raw_btns if isinstance(b, dict)][:32] if isinstance(raw_btns, list) else list(DEFAULT_CONFIG["buttons"])
+    if not btns:
+        btns = list(DEFAULT_CONFIG["buttons"])
+    if len(btns) <= 8:
+        return [{"name": "DECK", "buttons": btns}]
+    pages = []
+    for i in range(0, len(btns), 8):
+        pages.append({"name": f"P{i // 8 + 1}", "buttons": btns[i:i + 8]})
+    return pages
+
+
 class DeckManager:
     def __init__(self):
         self._lock = threading.Lock()
         self._mtime = None
-        self._cfg = DEFAULT_CONFIG
+        self._cfg = {
+            "pin": "",
+            "pages": _normalize_pages(DEFAULT_CONFIG),
+        }
+
+    def _all_buttons(self) -> list:
+        out = []
+        for p in self._cfg.get("pages", []):
+            out.extend(p.get("buttons", []))
+        return out
 
     def _reload_if_needed(self):
         path = _config_path()
         try:
             if not os.path.isfile(path):
-                self._cfg = DEFAULT_CONFIG
+                self._cfg = {"pin": "", "pages": _normalize_pages(DEFAULT_CONFIG)}
                 self._mtime = None
                 return
             mt = os.path.getmtime(path)
             if mt != self._mtime:
                 with open(path, "r", encoding="utf-8") as f:
                     raw = json.load(f)
-                buttons = raw.get("buttons") if isinstance(raw.get("buttons"), list) else DEFAULT_CONFIG["buttons"]
                 self._cfg = {
                     "pin": str(raw.get("pin") or "").strip(),
-                    "buttons": buttons[:12],
+                    "pages": _normalize_pages(raw),
                 }
                 self._mtime = mt
         except Exception:
@@ -489,24 +611,30 @@ class DeckManager:
     def state(self) -> dict:
         with self._lock:
             self._reload_if_needed()
-            buttons = [
-                {
-                    "id": b.get("id", ""),
-                    "label": b.get("label", ""),
-                    "sub": b.get("sub", ""),
-                    "icon": b.get("icon", "◆"),
-                    "color": b.get("color", "cyan"),
-                    "type": b.get("type", ""),
-                }
-                for b in self._cfg.get("buttons", [])
-            ]
+            pages = []
+            for p in self._cfg.get("pages", []):
+                pages.append({
+                    "name": p.get("name", "DECK"),
+                    "buttons": [
+                        {
+                            "id": b.get("id", ""),
+                            "label": b.get("label", ""),
+                            "sub": b.get("sub", ""),
+                            "icon": b.get("icon", "◆"),
+                            "color": b.get("color", "cyan"),
+                            "type": b.get("type", ""),
+                        }
+                        for b in p.get("buttons", [])
+                    ],
+                })
             pin_req = bool(self._cfg.get("pin"))
         audio = get_audio_state()
         return {
             "ok": True,
             "pinRequired": pin_req,
             "audio": audio,
-            "buttons": buttons,
+            "buttons": pages[0]["buttons"] if pages else [],
+            "pages": pages,
         }
 
     def execute(self, payload: dict) -> dict:
@@ -527,7 +655,7 @@ class DeckManager:
 
         with self._lock:
             self._reload_if_needed()
-            btn = next((b for b in self._cfg.get("buttons", []) if b.get("id") == action_id), None)
+            btn = next((b for b in self._all_buttons() if b.get("id") == action_id), None)
 
         if not btn:
             return {"ok": False, "msg": f"unknown action: {action_id}"}
