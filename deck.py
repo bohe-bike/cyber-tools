@@ -289,9 +289,72 @@ def trigger_screenshot() -> bool:
     return send_hotkey("win+shift+s")
 
 
+CLSID_SHELL_APP = _make_guid("13709620-C279-11CE-A49E-444553540000")
+IID_IDISPATCH = _make_guid("00020400-0000-0000-C000-000000000046")
+IID_NULL = GUID(0, 0, 0, (ctypes.c_ubyte * 8)())
+
+
+class _DISPPARAMS(ctypes.Structure):
+    _fields_ = [
+        ("rgvarg", ctypes.c_void_p),
+        ("rgdispidNamedArgs", ctypes.c_void_p),
+        ("cArgs", wintypes.UINT),
+        ("cNamedArgs", wintypes.UINT),
+    ]
+
+
+def _com_toggle_desktop() -> bool:
+    """在独立 STA 线程中调用 Shell.Application.ToggleDesktop()（兼容 Win10/Win11 且不受 UIPI 拦截）。"""
+    result = [False]
+
+    def _worker():
+        hr_init = ole32.CoInitializeEx(None, 0x2)  # COINIT_APARTMENTTHREADED
+        need_uninit = hr_init in (0, 1)
+        disp_ptr = ctypes.c_void_p()
+        try:
+            hr = ole32.CoCreateInstance(
+                ctypes.byref(CLSID_SHELL_APP),
+                None,
+                CLSCTX_ALL,
+                ctypes.byref(IID_IDISPATCH),
+                ctypes.byref(disp_ptr),
+            )
+            if hr != 0 or not disp_ptr.value:
+                return
+            get_ids = _vtable_fn(
+                disp_ptr.value, 5, ctypes.c_long,
+                ctypes.POINTER(GUID), ctypes.POINTER(wintypes.LPCWSTR),
+                wintypes.UINT, wintypes.LCID, ctypes.POINTER(ctypes.c_long),
+            )
+            name = wintypes.LPCWSTR("ToggleDesktop")
+            dispid = ctypes.c_long()
+            hr = get_ids(disp_ptr.value, ctypes.byref(IID_NULL), ctypes.byref(name), 1, 0x0400, ctypes.byref(dispid))
+            if hr != 0:
+                return
+            invoke = _vtable_fn(
+                disp_ptr.value, 6, ctypes.c_long,
+                ctypes.c_long, ctypes.POINTER(GUID), wintypes.LCID, wintypes.WORD,
+                ctypes.POINTER(_DISPPARAMS), ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
+            )
+            params = _DISPPARAMS(None, None, 0, 0)
+            hr = invoke(disp_ptr.value, dispid.value, ctypes.byref(IID_NULL), 0x0400, 1, ctypes.byref(params), None, None, None)
+            result[0] = (hr == 0)
+        except Exception:
+            pass
+        finally:
+            _com_release(disp_ptr.value)
+            if need_uninit:
+                ole32.CoUninitialize()
+
+    t = threading.Thread(target=_worker, daemon=True)
+    t.start()
+    t.join(timeout=2.0)
+    return result[0]
+
+
 def trigger_toggle_desktop() -> bool:
-    """通过 Windows Shell 切换显示桌面（不受管理员前台窗口 UIPI 拦截）。"""
-    if _shell_open("explorer.exe", "shell:::{3080F90D-D7AD-11D9-BD98-0000947B0257}"):
+    """通过 Windows Shell COM 接口切换显示桌面（不受管理员前台窗口 UIPI 拦截，兼容 Win11）。"""
+    if _com_toggle_desktop():
         return True
     return send_hotkey("win+d")
 
