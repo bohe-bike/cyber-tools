@@ -1403,6 +1403,158 @@
   }
   .pin-actions { display: flex; gap: 8px; justify-content: flex-end; }
 
+  /* V2.1 DECK 多分组分页栏（仅 pages > 1 时显示） */
+  .deck-pages {
+    display: none;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .deck-pages::-webkit-scrollbar { display: none; }
+  .deck-pages.show { display: flex; }
+  .dpage-btn {
+    appearance: none;
+    border: 1px solid var(--card-border-a);
+    background: rgba(0, 240, 255, 0.06);
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    padding: 3px 10px;
+    cursor: pointer;
+    white-space: nowrap;
+    clip-path: polygon(0 0, calc(100% - 5px) 0, 100% 5px, 100% 100%, 5px 100%, 0 calc(100% - 5px));
+    transition: background 120ms ease, color 120ms ease;
+  }
+  .dpage-btn.active {
+    background: var(--neon-cyan);
+    border-color: var(--neon-cyan);
+    color: #05070B;
+    box-shadow: var(--glow-cyan);
+  }
+
+  /* V2.1 局域网剪贴板快传弹窗 */
+  .clip-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 42;
+    background: rgba(2, 4, 8, 0.84);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 12px;
+  }
+  .clip-modal.open { display: flex; }
+  .clip-card {
+    width: min(460px, 94vw);
+    padding: 14px;
+    background: var(--card-bg-top);
+    border: 1px solid var(--neon-cyan);
+    box-shadow: 0 0 24px rgba(0, 240, 255, 0.22);
+    clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .clip-hd {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .clip-title { font-size: 12px; font-weight: 700; color: var(--neon-cyan); letter-spacing: 0.12em; }
+  .clip-status { font-size: 10px; color: var(--neon-lime); }
+  .clip-text {
+    width: 100%;
+    height: 112px;
+    resize: none;
+    padding: 8px 10px;
+    background: rgba(0, 0, 0, 0.55);
+    border: 1px solid var(--card-border-a);
+    color: var(--text-strong);
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.45;
+    outline: none;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+  .clip-text:focus { border-color: var(--neon-yellow); }
+  .clip-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .clip-btn-grp { display: flex; gap: 6px; flex-wrap: wrap; }
+
+  /* V2.1 本地通知 Webhook HUD 浮层（支持 HUD/DECK/MINI 全视图） */
+  .hud-notice {
+    position: fixed;
+    left: 50%;
+    bottom: 14px;
+    transform: translate(-50%, 16px);
+    z-index: 36;
+    width: min(440px, 90vw);
+    padding: 1px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 200ms ease, transform 220ms ease;
+    background: linear-gradient(135deg, var(--ntc-c, var(--neon-cyan)), rgba(255,255,255,0.18) 55%, var(--ntc-c, var(--neon-cyan)));
+    clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+    box-shadow: 0 0 22px rgba(0, 240, 255, 0.28);
+  }
+  .hud-notice.show {
+    opacity: 1;
+    transform: translate(-50%, 0);
+    pointer-events: auto;
+  }
+  .hud-notice[data-level="info"]  { --ntc-c: var(--neon-cyan); }
+  .hud-notice[data-level="ok"]    { --ntc-c: var(--neon-lime); }
+  .hud-notice[data-level="warn"]  { --ntc-c: var(--neon-yellow); }
+  .hud-notice[data-level="alert"] { --ntc-c: var(--neon-red); animation: alertBlink 1.1s ease-in-out infinite; }
+  .hud-notice-in {
+    background: linear-gradient(180deg, rgba(10, 17, 28, 0.97), rgba(5, 8, 14, 0.98));
+    clip-path: polygon(0 0, calc(100% - 9.5px) 0, 100% 9.5px, 100% 100%, 9.5px 100%, 0 calc(100% - 9.5px));
+    padding: 9px 12px;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    cursor: pointer;
+  }
+  .hud-notice-body { min-width: 0; flex: 1 1 auto; display: flex; flex-direction: column; gap: 2px; }
+  .hud-notice-hd {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    color: var(--ntc-c, var(--neon-cyan));
+  }
+  .hud-notice-ts { font-size: 9.5px; color: var(--dim); font-weight: 400; }
+  .hud-notice-msg {
+    font-size: 12px;
+    color: var(--text-strong);
+    line-height: 1.38;
+    word-break: break-word;
+  }
+  .hud-notice-x {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font-size: 14px;
+    line-height: 1;
+    cursor: pointer;
+    padding: 0 2px;
+  }
+
   /* ---------- 横屏三栏非对称赛博驾驶舱（针对手机横屏 720x340 ~ 1024x600 精调） ---------- */
   @media (orientation: landscape) and (min-width: 560px) {
     .app {
@@ -1753,11 +1905,46 @@
           <input class="vol-slider" id="volSlider" type="range" min="0" max="100" value="0" aria-label="系统音量">
           <span class="vol-pct" id="volPct">--%</span>
         </div>
+        <button class="mbtn" id="clipOpenBtn" type="button" title="手机与电脑剪贴板快传">📋</button>
         <span class="deck-toast" id="deckToast">DECK READY</span>
       </div>
     </div>
+    <div class="deck-pages" id="deckPages" role="tablist" aria-label="按键分组"></div>
     <div class="deck-grid" id="deckGrid"></div>
   </section>
+
+  <!-- V2.1 局域网剪贴板快传弹窗 -->
+  <div class="clip-modal" id="clipModal">
+    <div class="clip-card">
+      <div class="clip-hd">
+        <span class="clip-title">CLIPBOARD // 手机 ↔ 电脑快传</span>
+        <span class="clip-status" id="clipStatus"></span>
+      </div>
+      <textarea class="clip-text" id="clipText" placeholder="点击「拉取电脑」获取电脑剪贴板，或在此输入/粘贴文字点「发到电脑」..."></textarea>
+      <div class="clip-actions">
+        <div class="clip-btn-grp">
+          <button class="mode-btn" id="clipPullBtn" type="button">⬇ 拉取电脑</button>
+          <button class="mode-btn" id="clipPushBtn" type="button">⬆ 发到电脑</button>
+          <button class="mode-btn dim-btn" id="clipCopyBtn" type="button">复制</button>
+        </div>
+        <button class="mode-btn dim-btn" id="clipCloseBtn" type="button">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- V2.1 本地通知 Webhook 浮层 -->
+  <div class="hud-notice" id="hudNotice" data-level="info" role="status" aria-live="polite">
+    <div class="hud-notice-in" id="hudNoticeIn">
+      <div class="hud-notice-body">
+        <div class="hud-notice-hd">
+          <span id="hudNoticeTitle">SYSTEM NOTICE</span>
+          <span class="hud-notice-ts" id="hudNoticeTs"></span>
+        </div>
+        <div class="hud-notice-msg" id="hudNoticeMsg"></div>
+      </div>
+      <button class="hud-notice-x" id="hudNoticeClose" type="button" aria-label="关闭通知">×</button>
+    </div>
+  </div>
 
   <!-- 可选 PIN 验证弹窗（仅 config.json 配了 pin 时弹出） -->
   <div class="pin-modal" id="pinModal">
@@ -1827,14 +2014,20 @@
   var ORBIT = [[0,0],[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1]];
   var orbitIdx = 0;
   var deckButtons = [];
+  var deckPages = [];
+  var deckPageIdx = 0;
   var deckAudio = { volume: 0, muted: false, micMuted: false };
   var volDragging = false;
   var volTimer = null;
   var toastTimer = null;
   var pendingAction = null;
+  var pendingCallback = null;
+  var dismissedNoticeId = 0;
+  var activeNoticeId = 0;
   var savedPin = '';
   var knownVer = null;
   try { savedPin = localStorage.getItem('cyberhud.pin') || ''; } catch (e) {}
+  try { deckPageIdx = Math.max(0, parseInt(localStorage.getItem('cyberhud.deckPage') || '0', 10) || 0); } catch (e) {}
 
   function fmtBytes(bps, compact) {
     if (bps < 1024) return Math.round(bps) + (compact ? 'B' : ' B/s');
@@ -2125,6 +2318,28 @@
     $('cardMem').classList.toggle('alert-hot', memAlert);
     $('memAlert').textContent = memPct >= 92 ? '▲ RAM' : '▲ DISK';
     document.body.classList.toggle('has-alert', cpuAlert || gpuAlert || memAlert);
+
+    // V2.1 本地通知 Webhook 浮层同步
+    renderNotice(d.notice || null);
+  }
+
+  function renderNotice(ntc) {
+    var box = $('hudNotice');
+    if (!box) return;
+    if (!ntc || !ntc.id || ntc.id === dismissedNoticeId) {
+      box.classList.remove('show');
+      activeNoticeId = 0;
+      return;
+    }
+    if (ntc.id !== activeNoticeId) {
+      activeNoticeId = ntc.id;
+      box.setAttribute('data-level', ntc.level || 'info');
+      $('hudNoticeTitle').textContent = ntc.title || 'SYSTEM NOTICE';
+      $('hudNoticeTs').textContent = ntc.ts || '';
+      $('hudNoticeMsg').textContent = ntc.msg || '';
+      if (navigator.vibrate) try { navigator.vibrate([25, 40, 25]); } catch (e) {}
+    }
+    box.classList.add('show');
   }
 
   function offline() {
@@ -2228,9 +2443,36 @@
     });
   }
 
-  function renderDeckButtons(list) {
+  function renderDeckPages() {
+    var bar = $('deckPages');
+    if (!bar) return;
+    if (!deckPages || deckPages.length <= 1) {
+      bar.classList.remove('show');
+      bar.innerHTML = '';
+      return;
+    }
+    if (deckPageIdx >= deckPages.length) deckPageIdx = 0;
+    bar.classList.add('show');
+    bar.innerHTML = '';
+    deckPages.forEach(function (p, idx) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'dpage-btn' + (idx === deckPageIdx ? ' active' : '');
+      btn.textContent = p.name || ('P' + (idx + 1));
+      btn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        deckPageIdx = idx;
+        try { localStorage.setItem('cyberhud.deckPage', String(idx)); } catch (err) {}
+        renderDeckPages();
+        renderDeckButtons((deckPages[deckPageIdx] && deckPages[deckPageIdx].buttons) || [], true);
+      });
+      bar.appendChild(btn);
+    });
+  }
+
+  function renderDeckButtons(list, force) {
     var sig = JSON.stringify(list);
-    if (sig === renderDeckButtons._last) {
+    if (!force && sig === renderDeckButtons._last) {
       syncAudioUI(deckAudio);
       return;
     }
@@ -2272,10 +2514,25 @@
       .then(function (d) {
         if (!d || !d.ok) return;
         deckAudio = d.audio || deckAudio;
-        renderDeckButtons(d.buttons || []);
+        var pages = (d.pages && d.pages.length) ? d.pages : [{ name: 'DECK', buttons: d.buttons || [] }];
+        var pageSig = JSON.stringify(pages.map(function (p) { return p.name; }));
+        deckPages = pages;
+        if (deckPageIdx >= deckPages.length) deckPageIdx = 0;
+        if (pageSig !== fetchDeck._lastPageSig) {
+          fetchDeck._lastPageSig = pageSig;
+          renderDeckPages();
+        }
+        renderDeckButtons((deckPages[deckPageIdx] && deckPages[deckPageIdx].buttons) || []);
         syncAudioUI(d.audio);
       })
       .catch(function () {});
+  }
+
+  function openPinPrompt(onRetry) {
+    pendingCallback = onRetry;
+    $('pinInput').value = '';
+    $('pinModal').classList.add('open');
+    setTimeout(function () { $('pinInput').focus(); }, 60);
   }
 
   function sendDeckAction(payload) {
@@ -2291,9 +2548,7 @@
       .then(function (res) {
         if (res.status === 403 && res.data && res.data.pinRequired) {
           pendingAction = payload;
-          $('pinInput').value = '';
-          $('pinModal').classList.add('open');
-          setTimeout(function () { $('pinInput').focus(); }, 60);
+          openPinPrompt(null);
           return;
         }
         if (res.data && res.data.audio) syncAudioUI(res.data.audio);
@@ -2301,6 +2556,97 @@
       })
       .catch(function () { showToast('发送失败'); });
   }
+
+  // ---------- V2.1 局域网剪贴板快传 ----------
+  function setClipStatus(msg) {
+    var el = $('clipStatus');
+    if (el) el.textContent = msg || '';
+  }
+
+  function pullClipboard() {
+    setClipStatus('拉取中...');
+    fetch('/api/clipboard?t=' + Date.now(), {
+      headers: { 'X-Cyber-Pin': savedPin },
+      cache: 'no-store'
+    })
+      .then(function (r) { return r.json().then(function (d) { return { status: r.status, data: d }; }); })
+      .then(function (res) {
+        if (res.status === 403 && res.data && res.data.pinRequired) {
+          openPinPrompt(pullClipboard);
+          return;
+        }
+        if (!res.data || !res.data.ok) {
+          setClipStatus('拉取失败');
+          return;
+        }
+        $('clipText').value = res.data.text || '';
+        setClipStatus(res.data.text ? ('已拉取 ' + res.data.text.length + ' 字符') : '电脑剪贴板为空');
+      })
+      .catch(function () { setClipStatus('网络异常'); });
+  }
+
+  function pushClipboard() {
+    var txt = $('clipText').value;
+    if (!txt) {
+      setClipStatus('内容为空');
+      return;
+    }
+    setClipStatus('发送中...');
+    fetch('/api/clipboard', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Cyber-Pin': savedPin
+      },
+      body: JSON.stringify({ text: txt })
+    })
+      .then(function (r) { return r.json().then(function (d) { return { status: r.status, data: d }; }); })
+      .then(function (res) {
+        if (res.status === 403 && res.data && res.data.pinRequired) {
+          openPinPrompt(pushClipboard);
+          return;
+        }
+        setClipStatus((res.data && res.data.msg) || (res.data && res.data.ok ? '已发送到电脑' : '发送失败'));
+        if (res.data && res.data.ok) showToast('剪贴板已同步到电脑');
+      })
+      .catch(function () { setClipStatus('发送失败'); });
+  }
+
+  function copyClipToPhone() {
+    var box = $('clipText');
+    var txt = box.value || '';
+    if (!txt) { setClipStatus('没有可复制内容'); return; }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt)
+        .then(function () { setClipStatus('已复制到手机'); })
+        .catch(function () {
+          box.select();
+          try { document.execCommand('copy'); setClipStatus('已复制到手机'); } catch (e) { setClipStatus('请长按手动复制'); }
+        });
+    } else {
+      box.select();
+      try { document.execCommand('copy'); setClipStatus('已复制到手机'); } catch (e) { setClipStatus('请长按手动复制'); }
+    }
+  }
+
+  $('clipOpenBtn').addEventListener('click', function (e) {
+    e.stopPropagation();
+    $('clipModal').classList.add('open');
+    pullClipboard();
+  });
+  $('clipCloseBtn').addEventListener('click', function () { $('clipModal').classList.remove('open'); });
+  $('clipModal').addEventListener('click', function (e) {
+    if (e.target === $('clipModal')) $('clipModal').classList.remove('open');
+  });
+  $('clipPullBtn').addEventListener('click', pullClipboard);
+  $('clipPushBtn').addEventListener('click', pushClipboard);
+  $('clipCopyBtn').addEventListener('click', copyClipToPhone);
+
+  $('hudNoticeIn').addEventListener('click', function (e) {
+    e.stopPropagation();
+    if (activeNoticeId) dismissedNoticeId = activeNoticeId;
+    $('hudNotice').classList.remove('show');
+  });
 
   $('tabHud').addEventListener('click', function (e) { e.stopPropagation(); setView('hud'); });
   $('tabDeck').addEventListener('click', function (e) { e.stopPropagation(); setView('deck'); });
@@ -2328,6 +2674,7 @@
 
   $('pinCancel').addEventListener('click', function () {
     pendingAction = null;
+    pendingCallback = null;
     $('pinModal').classList.remove('open');
   });
   $('pinOk').addEventListener('click', function () {
@@ -2338,15 +2685,19 @@
       var act = pendingAction;
       pendingAction = null;
       sendDeckAction(act);
+    } else if (pendingCallback) {
+      var cb = pendingCallback;
+      pendingCallback = null;
+      cb();
     }
   });
 
-  // 左右滑动手势切换 HUD <-> DECK（避开音量滑块拖动）
+  // 左右滑动手势切换 HUD <-> DECK（避开音量滑块拖动与弹窗）
   var touchStartX = 0, touchStartY = 0, touchSkip = false;
   document.addEventListener('touchstart', function (e) {
     if (!e.touches || e.touches.length !== 1) return;
     var tgt = e.target;
-    touchSkip = !!(tgt && (tgt.id === 'volSlider' || (tgt.closest && tgt.closest('.pin-modal'))));
+    touchSkip = !!(tgt && (tgt.id === 'volSlider' || (tgt.closest && (tgt.closest('.pin-modal') || tgt.closest('.clip-modal')))));
     touchStartX = e.touches[0].clientX;
     touchStartY = e.touches[0].clientY;
   }, { passive: true });
@@ -2405,7 +2756,7 @@
 
   document.addEventListener('dblclick', function (e) {
     var tgt = e.target;
-    if (tgt && tgt.closest && (tgt.closest('.deck-stage') || tgt.closest('button') || tgt.closest('input'))) return;
+    if (tgt && tgt.closest && (tgt.closest('.deck-stage') || tgt.closest('.clip-modal') || tgt.closest('.pin-modal') || tgt.closest('button') || tgt.closest('input') || tgt.closest('textarea'))) return;
     toggleMode();
   });
 
