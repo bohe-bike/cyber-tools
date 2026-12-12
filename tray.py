@@ -102,6 +102,9 @@ ID_COPY_LOCAL = 1003
 ID_AUTOSTART = 1004
 ID_MIN_TRAY = 1005
 ID_QUIT = 1006
+ID_REFRESH_NET = 1007
+ID_FIREWALL = 1008
+ID_EDIT_CONFIG = 1009
 
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 RUN_NAME = "CyberHUD"
@@ -280,6 +283,63 @@ user32.CloseClipboard.argtypes = []
 
 shell32.Shell_NotifyIconW.argtypes = [wintypes.DWORD, ctypes.POINTER(NOTIFYICONDATAW)]
 shell32.Shell_NotifyIconW.restype = wintypes.BOOL
+shell32.ShellExecuteW.argtypes = [
+    wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR,
+    wintypes.LPCWSTR, wintypes.LPCWSTR, ctypes.c_int,
+]
+shell32.ShellExecuteW.restype = wintypes.HINSTANCE
+user32.EnableWindow.argtypes = [wintypes.HWND, wintypes.BOOL]
+user32.EnableWindow.restype = wintypes.BOOL
+
+
+def _enable_dpi_awareness() -> float:
+    """开启高分屏 DPI 感知并返回当前系统缩放比例（如 1.0 / 1.25 / 1.5 / 2.0）。"""
+    try:
+        # DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4
+        user32.SetProcessDpiAwarenessContext.argtypes = [ctypes.c_void_p]
+        user32.SetProcessDpiAwarenessContext.restype = wintypes.BOOL
+        if not user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4)):
+            user32.SetProcessDPIAware()
+    except Exception:
+        try:
+            user32.SetProcessDPIAware()
+        except Exception:
+            pass
+    try:
+        user32.GetDpiForSystem.argtypes = []
+        user32.GetDpiForSystem.restype = wintypes.UINT
+        dpi = user32.GetDpiForSystem()
+        if dpi >= 96:
+            return dpi / 96.0
+    except Exception:
+        pass
+    return 1.0
+
+
+def allow_firewall_port(port: int) -> bool:
+    """通过 UAC 提权执行 netsh，一键放行当前 TCP 端口的公用/专用网络入站规则。"""
+    rule_name = f"CYBER-HUD {port}"
+    cmd = (
+        f'/c netsh advfirewall firewall delete rule name="{rule_name}" >nul 2>&1 & '
+        f'netsh advfirewall firewall add rule name="{rule_name}" '
+        f'dir=in action=allow protocol=TCP localport={int(port)} profile=any'
+    )
+    res = shell32.ShellExecuteW(None, "runas", "cmd.exe", cmd, None, SW_HIDE)
+    return bool(res and int(res) > 32)
+
+
+def open_config_editor() -> str:
+    """确保同目录存在 config.json 并使用默认编辑器（回退记事本）打开。"""
+    try:
+        from deck import ensure_config_file
+        path = ensure_config_file()
+    except Exception:
+        base = os.path.dirname(os.path.abspath(sys.executable if getattr(sys, "frozen", False) else __file__))
+        path = os.path.join(base, "config.json")
+    res = shell32.ShellExecuteW(None, "open", path, None, os.path.dirname(path), 1)
+    if not (res and int(res) > 32):
+        shell32.ShellExecuteW(None, "open", "notepad.exe", f'"{path}"', os.path.dirname(path), 1)
+    return path
 
 
 def focus_existing_instance() -> bool:
@@ -360,13 +420,14 @@ def _build_qr_matrix(url: str):
 
 
 class TrayApp:
-    # 左侧原生二维码绘制区域
+    # 左侧原生二维码绘制区域（96 DPI 基准尺寸，运行时按系统 DPI 等比缩放）
     QR_X = 18
     QR_Y = 18
     QR_SIZE = 224
 
-    def __init__(self, port: int, qr_items: list, icon_path: str, on_quit, start_hidden: bool = False):
+    def __init__(self, port: int, qr_items: list, icon_path: str, on_quit, start_hidden: bool = False, get_qr_items=None):
         self.port = port
+        self._get_qr_items = get_qr_items
         # qr_items: [(tag, title, url), ...]
         self.qr_items = qr_items or [("LOCAL", "本机访问", f"http://127.0.0.1:{port}/")]
         self.qr_index = 0
@@ -374,6 +435,7 @@ class TrayApp:
         self.icon_path = icon_path
         self.on_quit = on_quit
         self.start_hidden = start_hidden
+        self._scale = 1.0
 
         self.hwnd = None
         self.hicon = None
@@ -386,11 +448,48 @@ class TrayApp:
         self.brush_border = None
 
         self.lbl_qr_cap = None
+        self.btn_next_qr = None
+        self.edit_urls = None
         self.lbl_feedback = None
         self.chk_autostart = None
         self._tray_added = False
         self._wndproc = WNDPROC(self._handle_msg)
         self._taskbar_created = user32.RegisterWindowMessageW("TaskbarCreated")
+
+    def _s(self, px: int) -> int:
+        return int(round(px * self._scale))
+
+    def _qr_rect(self) -> RECT:
+        x, y, sz = self._s(self.QR_X), self._s(self.QR_Y), self._s(self.QR_SIZE)
+        return RECT(x, y, x + sz, y + sz)
+
+    def _format_url_lines(self) -> str:
+        url_lines = [f"[{tag}] {url}" for tag, _, url in self.qr_items]
+        url_lines.append(f"[LOCAL] http://127.0.0.1:{self.port}/")
+        return "\r\n".join(url_lines)
+
+    def _refresh_endpoints(self, notify: bool = False):
+        if not self._get_qr_items:
+            return
+        try:
+            new_items = self._get_qr_items() or [("LOCAL", "本机访问", f"http://127.0.0.1:{self.port}/")]
+        except Exception:
+            return
+        prev_url = self.active_item[2] if self.qr_items else ""
+        self.qr_items = new_items
+        idx = next((i for i, item in enumerate(new_items) if item[2] == prev_url), 0)
+        self.qr_index = idx
+        self.qr_matrices = [_build_qr_matrix(item[2]) for item in self.qr_items]
+        self._refresh_qr_caption()
+        if self.edit_urls:
+            user32.SetWindowTextW(self.edit_urls, self._format_url_lines())
+        if self.btn_next_qr:
+            user32.EnableWindow(self.btn_next_qr, len(self.qr_items) > 1)
+        if self.hwnd:
+            rc = self._qr_rect()
+            user32.InvalidateRect(self.hwnd, ctypes.byref(rc), True)
+        if notify:
+            self._set_feedback(f"✓ 已刷新网络地址（共 {len(self.qr_items)} 个可用入口）")
 
     @property
     def active_item(self):
@@ -459,6 +558,7 @@ class TrayApp:
     def _show_panel(self):
         if not self.hwnd:
             return
+        self._refresh_endpoints(notify=False)
         self._sync_autostart_checkbox()
         user32.ShowWindow(self.hwnd, SW_RESTORE)
         user32.SetForegroundWindow(self.hwnd)
@@ -485,6 +585,10 @@ class TrayApp:
             user32.AppendMenuW(menu, MF_SEPARATOR, 0, None)
             user32.AppendMenuW(menu, MF_STRING, ID_SHOW, "打开二维码控制窗口")
             user32.AppendMenuW(menu, MF_STRING, ID_COPY_URL, "复制当前推荐地址")
+            user32.AppendMenuW(menu, MF_STRING, ID_REFRESH_NET, "刷新网卡地址 / 二维码")
+            user32.AppendMenuW(menu, MF_SEPARATOR, 0, None)
+            user32.AppendMenuW(menu, MF_STRING, ID_FIREWALL, f"一键放行防火墙 (:{self.port})")
+            user32.AppendMenuW(menu, MF_STRING, ID_EDIT_CONFIG, "编辑快捷键配置 (config.json)")
             user32.AppendMenuW(menu, MF_SEPARATOR, 0, None)
             auto_flags = MF_STRING | (MF_CHECKED if is_autostart_enabled() else 0)
             user32.AppendMenuW(menu, auto_flags, ID_AUTOSTART, "开机自动启动")
@@ -500,7 +604,8 @@ class TrayApp:
             user32.DestroyMenu(menu)
 
     def _paint_qr(self, hdc):
-        box = RECT(self.QR_X, self.QR_Y, self.QR_X + self.QR_SIZE, self.QR_Y + self.QR_SIZE)
+        box = self._qr_rect()
+        qx, qy, qsz = box.left, box.top, box.right - box.left
         user32.FillRect(hdc, ctypes.byref(box), self.brush_white)
         user32.FrameRect(hdc, ctypes.byref(box), self.brush_border)
 
@@ -508,9 +613,9 @@ class TrayApp:
         if not mat:
             return
         n = len(mat)
-        cell = max(1, (self.QR_SIZE - 8) // n)
-        ox = self.QR_X + (self.QR_SIZE - cell * n) // 2
-        oy = self.QR_Y + (self.QR_SIZE - cell * n) // 2
+        cell = max(1, (qsz - self._s(8)) // n)
+        ox = qx + (qsz - cell * n) // 2
+        oy = qy + (qsz - cell * n) // 2
 
         rc = RECT()
         for r, row in enumerate(mat):
@@ -525,56 +630,57 @@ class TrayApp:
                     user32.FillRect(hdc, ctypes.byref(rc), self.brush_black)
 
     def _build_controls(self, hinst):
-        self.font_title = self._make_font(-16, 700, "Microsoft YaHei UI")
-        self.font_body = self._make_font(-13, 400, "Microsoft YaHei UI")
-        self.font_small = self._make_font(-12, 400, "Microsoft YaHei UI")
-        self.font_mono = self._make_font(-12, 400, "Consolas")
+        s = self._s
+        self.font_title = self._make_font(-s(16), 700, "Microsoft YaHei UI")
+        self.font_body = self._make_font(-s(13), 400, "Microsoft YaHei UI")
+        self.font_small = self._make_font(-s(12), 400, "Microsoft YaHei UI")
+        self.font_mono = self._make_font(-s(12), 400, "Consolas")
 
         def add(cls, text, style, x, y, w, h, cid=0, ex=0, font=None):
             ctrl = user32.CreateWindowExW(
                 ex, cls, text, WS_CHILD | WS_VISIBLE | style,
-                x, y, w, h, self.hwnd, ctypes.c_void_p(cid) if cid else None, hinst, None,
+                s(x), s(y), s(w), s(h), self.hwnd, ctypes.c_void_p(cid) if cid else None, hinst, None,
             )
             if ctrl and font:
                 user32.SendMessageW(ctrl, WM_SETFONT, font, 1)
             return ctrl
 
-        # 左侧二维码下方标签 + 切换按钮
+        # 左侧二维码下方标签 + 切换/刷新按钮
         self.lbl_qr_cap = add("STATIC", "", 0, 18, 248, 224, 20, font=self.font_small)
         self._refresh_qr_caption()
 
-        if len(self.qr_items) > 1:
-            add("BUTTON", "切换二维码 (热点 / Wi-Fi)", BS_PUSHBUTTON | WS_TABSTOP, 18, 272, 224, 30, ID_NEXT_QR, font=self.font_body)
-        else:
-            add("STATIC", "手机扫码直接打开副屏仪表盘", 0, 18, 274, 224, 20, font=self.font_small)
+        self.btn_next_qr = add("BUTTON", "切换二维码", BS_PUSHBUTTON | WS_TABSTOP, 18, 272, 118, 30, ID_NEXT_QR, font=self.font_body)
+        user32.EnableWindow(self.btn_next_qr, len(self.qr_items) > 1)
+        add("BUTTON", "刷新地址", BS_PUSHBUTTON | WS_TABSTOP, 142, 272, 100, 30, ID_REFRESH_NET, font=self.font_body)
 
         # 右侧状态与操作区
         rx = 260
-        rw = 304
+        rw = 312
         add("STATIC", f"● CYBER//HUD 运行中（端口 {self.port}）", 0, rx, 16, rw, 24, font=self.font_title)
         add("STATIC", "手机连电脑热点或同一 Wi-Fi，直接扫左侧二维码：", 0, rx, 44, rw, 18, font=self.font_small)
 
-        url_lines = [f"[{tag}] {url}" for tag, _, url in self.qr_items]
-        url_lines.append(f"[LOCAL] http://127.0.0.1:{self.port}/")
-        add(
-            "EDIT", "\r\n".join(url_lines),
+        self.edit_urls = add(
+            "EDIT", self._format_url_lines(),
             ES_MULTILINE | ES_READONLY | ES_AUTOHSCROLL | WS_BORDER,
-            rx, 66, rw, 78, ex=WS_EX_CLIENTEDGE, font=self.font_mono,
+            rx, 66, rw, 74, ex=WS_EX_CLIENTEDGE, font=self.font_mono,
         )
 
-        add("BUTTON", "复制当前二维码地址", BS_DEFPUSHBUTTON | WS_TABSTOP, rx, 154, 148, 32, ID_COPY_URL, font=self.font_body)
-        add("BUTTON", "复制本机预览地址", BS_PUSHBUTTON | WS_TABSTOP, rx + 156, 154, 148, 32, ID_COPY_LOCAL, font=self.font_body)
+        add("BUTTON", "复制当前二维码地址", BS_DEFPUSHBUTTON | WS_TABSTOP, rx, 148, 152, 30, ID_COPY_URL, font=self.font_body)
+        add("BUTTON", "复制本机预览地址", BS_PUSHBUTTON | WS_TABSTOP, rx + 160, 148, 152, 30, ID_COPY_LOCAL, font=self.font_body)
 
-        self.chk_autostart = add("BUTTON", "开机自动启动（静默驻留托盘）", BS_AUTOCHECKBOX | WS_TABSTOP, rx, 196, rw, 22, ID_AUTOSTART, font=self.font_body)
+        add("BUTTON", "一键放行防火墙", BS_PUSHBUTTON | WS_TABSTOP, rx, 184, 152, 30, ID_FIREWALL, font=self.font_body)
+        add("BUTTON", "编辑按键配置", BS_PUSHBUTTON | WS_TABSTOP, rx + 160, 184, 152, 30, ID_EDIT_CONFIG, font=self.font_body)
+
+        self.chk_autostart = add("BUTTON", "开机自动启动（静默驻留托盘）", BS_AUTOCHECKBOX | WS_TABSTOP, rx, 222, rw, 22, ID_AUTOSTART, font=self.font_body)
         self._sync_autostart_checkbox()
 
-        add("BUTTON", "最小化到托盘", BS_PUSHBUTTON | WS_TABSTOP, rx, 226, 148, 32, ID_MIN_TRAY, font=self.font_body)
-        add("BUTTON", "停止服务并退出", BS_PUSHBUTTON | WS_TABSTOP, rx + 156, 226, 148, 32, ID_QUIT, font=self.font_body)
+        add("BUTTON", "最小化到托盘", BS_PUSHBUTTON | WS_TABSTOP, rx, 250, 152, 30, ID_MIN_TRAY, font=self.font_body)
+        add("BUTTON", "停止服务并退出", BS_PUSHBUTTON | WS_TABSTOP, rx + 160, 250, 152, 30, ID_QUIT, font=self.font_body)
 
         self.lbl_feedback = add(
             "STATIC",
-            "提示：不调用系统浏览器，扫码更稳。点 × 会隐藏到右下角托盘继续运行。",
-            0, rx, 266, rw, 38, font=self.font_small,
+            "提示：同局域网若连不上，点「一键放行防火墙」。点 × 隐藏到托盘。",
+            0, rx, 286, rw, 36, font=self.font_small,
         )
 
     def _handle_msg(self, hwnd, msg, wparam, lparam):
@@ -607,9 +713,19 @@ class TrayApp:
             elif cmd == ID_NEXT_QR:
                 self.qr_index = (self.qr_index + 1) % len(self.qr_items)
                 self._refresh_qr_caption()
-                qr_rc = RECT(self.QR_X, self.QR_Y, self.QR_X + self.QR_SIZE, self.QR_Y + self.QR_SIZE)
+                qr_rc = self._qr_rect()
                 user32.InvalidateRect(hwnd, ctypes.byref(qr_rc), True)
                 self._set_feedback(f"已切换二维码：{self.active_item[2]}")
+            elif cmd == ID_REFRESH_NET:
+                self._refresh_endpoints(notify=True)
+            elif cmd == ID_FIREWALL:
+                if allow_firewall_port(self.port):
+                    self._set_feedback(f"✓ 已请求放行端口 {self.port}（请在管理员弹窗点「是」）")
+                else:
+                    self._set_feedback("已取消或未能启动管理员提权窗口")
+            elif cmd == ID_EDIT_CONFIG:
+                cfg_path = open_config_editor()
+                self._set_feedback(f"✓ 已打开配置文件（保存后自动热生效）：{os.path.basename(cfg_path)}")
             elif cmd == ID_COPY_URL:
                 url = self.active_item[2]
                 if copy_to_clipboard(url):
@@ -644,6 +760,7 @@ class TrayApp:
         return user32.DefWindowProcW(hwnd, msg, wparam, lparam)
 
     def run(self):
+        self._scale = _enable_dpi_awareness()
         ole32.CoInitialize(None)
         hinst = kernel32.GetModuleHandleW(None)
         self.hicon = self._load_icon()
@@ -660,7 +777,7 @@ class TrayApp:
         wc.lpszClassName = APP_CLASS_NAME
         user32.RegisterClassW(ctypes.byref(wc))
 
-        win_w, win_h = 598, 356
+        win_w, win_h = self._s(606), self._s(376)
         scr_w = user32.GetSystemMetrics(SM_CXSCREEN) or 1280
         scr_h = user32.GetSystemMetrics(SM_CYSCREEN) or 720
         pos_x = max(40, (scr_w - win_w) // 2)

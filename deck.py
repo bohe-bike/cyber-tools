@@ -437,6 +437,18 @@ def _config_path() -> str:
     return os.path.join(base, "config.json")
 
 
+def ensure_config_file() -> str:
+    """确保程序同目录存在 config.json（若不存在则写入默认配置），返回文件路径。"""
+    path = _config_path()
+    if not os.path.isfile(path):
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(DEFAULT_CONFIG, f, ensure_ascii=False, indent=2)
+        except OSError:
+            pass
+    return path
+
+
 class DeckManager:
     def __init__(self):
         self._lock = threading.Lock()

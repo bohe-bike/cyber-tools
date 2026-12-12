@@ -73,10 +73,10 @@ def _parse_args(argv):
     return opts
 
 
-APP_VER = "2.0.2"
+APP_VER = "2.0.3"
 ROOT = _resolve_root()
 BUNDLE = _bundle_dir()
-collector = Collector(interval=1.2)
+collector = Collector(interval=1.2, app_ver=APP_VER)
 deck_mgr = DeckManager()
 ACTIVE_PORT = 8848
 ACTIVE_HOST = "0.0.0.0"
@@ -256,7 +256,7 @@ def _render_connect_page(host: str, port: int) -> bytes:
 </head>
 <body>
   <div class="top">
-    <span class="deck">CYBER//HUD · V1.5</span>
+    <span class="deck">CYBER//HUD · V{APP_VER}</span>
     <h1>手机扫码直连电脑状态副屏</h1>
     <p class="sub">服务已运行在端口 {port} · 关闭本页面不影响后台服务（可在右下角系统托盘管理）</p>
   </div>
@@ -297,9 +297,13 @@ class Handler(SimpleHTTPRequestHandler):
     def do_GET(self):
         path = self.path.split("?")[0]
         if path in ("/api/metrics", "/api/metrics/"):
-            snap = collector.snapshot()
-            snap["ver"] = APP_VER
-            self._send_json(200, snap)
+            body = collector.snapshot_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
             return
         if path in ("/api/deck", "/api/deck/"):
             self._send_json(200, deck_mgr.state())
@@ -368,7 +372,7 @@ def _print_banner(host, port, default_port, endpoints):
     if sys.stdout is None:
         return
     print("=" * 56, flush=True)
-    print("  CYBER//HUD V1.5 电脑状态副屏服务端已启动", flush=True)
+    print(f"  CYBER//HUD V{APP_VER} 电脑状态副屏服务端已启动", flush=True)
     print("=" * 56, flush=True)
     if port != default_port:
         print(f"  [提示] 端口 {default_port} 已被占用，已自动切换至端口 {port}", flush=True)
@@ -427,7 +431,11 @@ def main():
         if not os.path.isfile(icon_path):
             icon_path = os.path.join(ROOT, "cyber-hud.ico")
 
-        qr_items = [(tag, title, url) for tag, title, _, url, _ in endpoints]
+        def get_qr_items():
+            eps = _categorize_endpoints(ACTIVE_HOST, ACTIVE_PORT)
+            return [(tag, title, url) for tag, title, _, url, _ in eps]
+
+        qr_items = get_qr_items()
 
         def shutdown():
             threading.Thread(target=httpd.shutdown, daemon=True).start()
@@ -438,6 +446,7 @@ def main():
             icon_path=icon_path,
             on_quit=shutdown,
             start_hidden=opts["autostart"],
+            get_qr_items=get_qr_items,
         )
         app.run()
         httpd.server_close()
